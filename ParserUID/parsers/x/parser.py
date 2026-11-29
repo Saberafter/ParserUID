@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 import asyncio
 from typing import ClassVar
 from collections.abc import Sequence
@@ -125,6 +126,12 @@ def _unavailable_message(reason: str) -> str:
     return messages.get(reason, messages["unavailable"])
 
 
+def _csrf_token(cookie: str) -> str:
+    """登录态必须复用 Cookie 中的 ct0，否则 X 返回 CSRF 403。"""
+    match = re.search(r"(?:^|;\s*)ct0=([^;]+)", cookie)
+    return match.group(1).strip() if match else uuid.uuid4().hex
+
+
 def _resolution(media: object) -> str | None:
     variants = getattr(media, "mp4_variants", ())
     if isinstance(variants, Sequence):
@@ -164,7 +171,7 @@ class XParser(BaseParser):
                 {
                     "x-twitter-active-user": "yes",
                     "x-twitter-client-language": "zh-cn",
-                    "x-csrf-token": "uuid.uuid4().hex",
+                    "x-csrf-token": _csrf_token(cookie),
                 }
             )
         return headers
