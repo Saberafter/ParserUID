@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import uuid
 import asyncio
 from typing import ClassVar
 from collections.abc import Sequence
@@ -16,6 +15,7 @@ from .cards import link_text, poll_text
 from .media import tweet_contents, first_cover_url, description_contents
 from .models import (
     XTweet,
+    XUnavailableError,
     decode_response,
 )
 from ...sender import ContentItem
@@ -27,8 +27,63 @@ from ...utils.exceptions import ParseException
 V2_BEARER = (
     "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 )
-SYNDICATION_TWEET_URL = "https://cdn.syndication.twimg.com/tweet-result"
+GRAPHQL_TWEET_URL = "https://x.com/i/api/graphql/-GMof_5oJA0AyqlzZpJS2w/TweetResultByRestId"
+GUEST_ACTIVATE_URL = "https://api.x.com/1.1/guest/activate.json"
 TRANSLATION_URL = "https://x.com/i/api/1.1/strato/column/None/translation.json"
+WEB_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+X_GRAPHQL_FEATURES = (
+    '{"creator_subscriptions_tweet_preview_api_enabled":true,'
+    '"premium_content_api_read_enabled":false,'
+    '"communities_web_enable_tweet_community_results_fetch":true,'
+    '"c9s_tweet_anatomy_moderator_badge_enabled":true,'
+    '"responsive_web_grok_analyze_button_fetch_trends_enabled":false,'
+    '"responsive_web_grok_analyze_post_followups_enabled":true,'
+    '"rweb_cashtags_composer_attachment_enabled":true,'
+    '"responsive_web_jetfuel_frame":true,'
+    '"rweb_sports_post_context_enabled":true,'
+    '"responsive_web_grok_share_attachment_enabled":true,'
+    '"responsive_web_grok_annotations_enabled":true,'
+    '"articles_preview_enabled":true,'
+    '"responsive_web_edit_tweet_api_enabled":true,'
+    '"rweb_conversational_replies_downvote_enabled":false,'
+    '"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,'
+    '"view_counts_everywhere_api_enabled":true,'
+    '"longform_notetweets_consumption_enabled":true,'
+    '"responsive_web_twitter_article_tweet_consumption_enabled":true,'
+    '"content_disclosure_indicator_enabled":true,'
+    '"content_disclosure_ai_generated_indicator_enabled":true,'
+    '"responsive_web_grok_show_grok_translated_post":true,'
+    '"responsive_web_grok_analysis_button_from_backend":true,'
+    '"post_ctas_fetch_enabled":false,'
+    '"rweb_cashtags_enabled":true,'
+    '"freedom_of_speech_not_reach_fetch_enabled":true,'
+    '"standardized_nudges_misinfo":true,'
+    '"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,'
+    '"longform_notetweets_rich_text_read_enabled":true,'
+    '"longform_notetweets_inline_media_enabled":false,'
+    '"profile_label_improvements_pcf_label_in_post_enabled":true,'
+    '"responsive_web_profile_redirect_enabled":true,'
+    '"rweb_tipjar_consumption_enabled":false,'
+    '"verified_phone_label_enabled":false,'
+    '"responsive_web_nested_quote_preview_enabled":false,'
+    '"responsive_web_grok_image_annotation_enabled":true,'
+    '"responsive_web_grok_imagine_annotation_enabled":true,'
+    '"responsive_web_grok_community_note_auto_translation_is_enabled":true,'
+    '"responsive_web_graphql_timeline_navigation_enabled":true}'
+)
+X_GRAPHQL_VARIABLES = (
+    '{{"__relay_internal__pv__liveeventpostcontextenabledrelayprovider":true,'
+    '"__relay_internal__pv__postctafetchenabledrelayprovider":true,'
+    '"__relay_internal__pv__replydownvoteenabledrelayprovider":false,'
+    '"__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider":false,'
+    '"__relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider":true,'
+    '"__relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider":true,'
+    '"__relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":true,'
+    '"__relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider":true,'
+    '"restId":"{tweet_id}","withFocalTweet":true}}'
+)
 NON_LINGUISTIC_LANGS = frozenset({"qme", "qst", "zxx"})
 STATUS_PATTERN = (
     r"(?<![A-Za-z0-9.-])(?<![/.])https?://(?:(?:www|mobile)\.)?{host}/"
@@ -58,6 +113,18 @@ def _safe_error_text(status: int, reason: str) -> str:
     return f"X 接口请求失败：HTTP {status}（{text}）"
 
 
+def _unavailable_message(reason: str) -> str:
+    messages = {
+        "not_found": "X 帖子不存在",
+        "deleted": "X 帖子已删除",
+        "protected": "X 帖子来自受保护账号，当前不可查看",
+        "sensitive": "该帖被 X 标记为敏感内容，当前无法查看",
+        "age_restricted": "该帖包含 18+ / 年龄限制内容，当前无法查看",
+        "unavailable": "X 帖子当前不可见或受访问限制",
+    }
+    return messages.get(reason, messages["unavailable"])
+
+
 def _resolution(media: object) -> str | None:
     variants = getattr(media, "mp4_variants", ())
     if isinstance(variants, Sequence):
@@ -70,8 +137,14 @@ def _resolution(media: object) -> str | None:
 
 class XParser(BaseParser):
     platform: ClassVar[Platform] = Platform(name="x", display_name="X")
+    guest_token_ttl: ClassVar[float] = 2 * 60 * 60
 
-    def _api_headers(self) -> dict[str, str]:
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self._guest_token: str | None = None
+        self._guest_token_created: float = 0.0
+
+    def _api_headers(self, *, auth: bool = True) -> dict[str, str]:
         headers = {
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7",
@@ -79,68 +152,87 @@ class XParser(BaseParser):
             "Content-Type": "application/json",
             "Origin": "https://x.com",
             "Referer": "https://x.com/",
+            "User-Agent": WEB_USER_AGENT,
         }
         cookie = self.get_config_value("cookie")
         if cookie:
             headers["Cookie"] = cookie
             if "auth_token=" in cookie:
                 headers["x-twitter-auth-type"] = "OAuth2Session"
-        csrf = uuid.uuid4().hex
-        headers.update(
-            {
-                "x-twitter-active-user": "yes",
-                "x-twitter-client-language": "zh-cn",
-                "x-csrf-token": csrf,
-            }
-        )
+        if auth:
+            headers.update(
+                {
+                    "x-twitter-active-user": "yes",
+                    "x-twitter-client-language": "zh-cn",
+                    "x-csrf-token": "uuid.uuid4().hex",
+                }
+            )
         return headers
 
     def _media_headers(self) -> dict[str, str]:
         headers = {
             "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
             "Referer": "https://x.com/",
+            "User-Agent": WEB_USER_AGENT,
         }
         cookie = self.get_config_value("cookie")
         if cookie:
             headers["Cookie"] = cookie
         return headers
 
+    async def _ensure_guest_token(self, *, force: bool = False) -> str:
+        now = asyncio.get_running_loop().time()
+        if not force and self._guest_token and now - self._guest_token_created < self.guest_token_ttl:
+            return self._guest_token
+        try:
+            client = await self.get_client()
+            response = await client.post(
+                GUEST_ACTIVATE_URL,
+                headers=self._api_headers(auth=False),
+            )
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise ParseException("获取 X 访客凭证失败") from exc
+        if response.status_code >= 400:
+            raise ParseException(_safe_error_text(response.status_code, response.reason_phrase or ""))
+        try:
+            payload = msgspec.json.decode(response.content)
+        except msgspec.DecodeError as exc:
+            raise ParseException("X 访客凭证格式异常") from exc
+        token = payload.get("guest_token") if isinstance(payload, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ParseException("X 访客凭证格式异常")
+        self._guest_token = token
+        self._guest_token_created = now
+        return token
+
     async def _request_tweet(self, tweet_id: str) -> dict[str, object]:
-        headers = {
-            "Accept": "application/json",
-            "Referer": "https://platform.twitter.com/",
-        }
+        headers = self._api_headers()
+        if "auth_token=" not in headers.get("Cookie", ""):
+            headers["x-guest-token"] = await self._ensure_guest_token()
         params = {
-            "id": tweet_id,
-            "lang": "en",
-            "token": uuid.uuid4().hex,
+            "variables": X_GRAPHQL_VARIABLES.format(tweet_id=tweet_id),
+            "features": X_GRAPHQL_FEATURES,
         }
         client = await self.get_client()
-        retries = 2
-        for attempt in range(retries + 1):
+        try:
+            response = await client.get(GRAPHQL_TWEET_URL, params=params, headers=headers)
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise ParseException(_safe_error_text(0, "网络请求失败")) from exc
+        if response.status_code == 403 and "auth_token=" not in headers.get("Cookie", ""):
+            headers["x-guest-token"] = await self._ensure_guest_token(force=True)
             try:
-                response = await client.get(
-                    SYNDICATION_TWEET_URL,
-                    params=params,
-                    headers=headers,
-                )
-                if response.status_code in {429, 500, 502, 503, 504} and attempt < retries:
-                    await asyncio.sleep(1 + attempt)
-                    continue
-                if response.status_code >= 400:
-                    raise ParseException(_safe_error_text(response.status_code, response.reason_phrase or ""))
-                payload = msgspec.json.decode(response.content)
-                if not isinstance(payload, dict):
-                    raise ParseException("X 返回的数据格式异常")
-                return {str(k): v for k, v in payload.items()}
-            except ParseException:
-                raise
-            except (httpx.HTTPError, msgspec.DecodeError, TimeoutError) as exc:
-                if attempt < retries:
-                    await asyncio.sleep(1 + attempt)
-                    continue
-                raise ParseException("获取 X 帖子详情失败") from exc
-        raise ParseException("获取 X 帖子详情失败")
+                response = await client.get(GRAPHQL_TWEET_URL, params=params, headers=headers)
+            except (httpx.HTTPError, TimeoutError) as exc:
+                raise ParseException(_safe_error_text(0, "网络请求失败")) from exc
+        if response.status_code >= 400:
+            raise ParseException(_safe_error_text(response.status_code, response.reason_phrase or ""))
+        try:
+            payload = msgspec.json.decode(response.content)
+        except msgspec.DecodeError as exc:
+            raise ParseException("X 返回的数据格式异常") from exc
+        if not isinstance(payload, dict):
+            raise ParseException("X 返回的数据格式异常")
+        return {str(k): v for k, v in payload.items()}
 
     async def _fetch_translation(self, tweet_id: str) -> str:
         cookie = self.get_config_value("cookie")
@@ -261,6 +353,8 @@ class XParser(BaseParser):
         payload = await self._request_tweet(tweet_id)
         try:
             tweet = decode_response(payload)
+        except XUnavailableError as exc:
+            raise ParseException(_unavailable_message(exc.reason)) from exc
         except (ValueError, TypeError, msgspec.ValidationError) as exc:
             raise ParseException("X 帖子不存在、已删除或当前不可见") from exc
         if not tweet.has_content:

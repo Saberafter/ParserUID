@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import html
+from typing import Literal
 from datetime import datetime
 from dataclasses import dataclass
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
@@ -13,6 +14,18 @@ _MEDIA_TRAILING_URL_RE = re.compile(
     re.IGNORECASE,
 )
 _WHITESPACE_RE = re.compile(r"[ \t]+\n")
+_AGE_RESTRICTED_MARKERS = ("age-restricted", "age restricted", "18+", "adult content")
+_SENSITIVE_MARKERS = ("sensitive", "content warning", "nsfw")
+
+UnavailableReason = Literal["not_found", "deleted", "protected", "sensitive", "age_restricted", "unavailable"]
+
+
+class XUnavailableError(ValueError):
+    """X 以结构化 tombstone 声明帖子不可见时抛出。"""
+
+    def __init__(self, reason: UnavailableReason) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _dict(value: object) -> dict[str, object]:
@@ -42,7 +55,34 @@ def _unwrap_entry(value: object) -> dict[str, object]:
     tweet = result.get("tweet")
     if isinstance(tweet, dict):
         return _dict(tweet)
-    return result
+    if result:
+        return result
+    return entry
+
+
+def _unavailable_reason(tweet: dict[str, object]) -> UnavailableReason:
+    tombstone = _dict(tweet.get("tombstone"))
+    message = _string(_dict(tombstone.get("text")).get("text")).lower()
+    typename = _string(tweet.get("__typename"))
+    if any(marker in message for marker in _AGE_RESTRICTED_MARKERS):
+        return "age_restricted"
+    if any(marker in message for marker in _SENSITIVE_MARKERS):
+        return "sensitive"
+    if "protected" in message or "private" in message:
+        return "protected"
+    if "deleted" in message or "no longer" in message or "does not exist" in message:
+        return "deleted"
+    if typename == "TweetUnavailable":
+        return "unavailable"
+    return "unavailable"
+
+
+def _raise_if_unavailable(tweet: dict[str, object]) -> None:
+    typename = _string(tweet.get("__typename"))
+    if typename in {"TweetTombstone", "TweetUnavailable"} or _dict(tweet.get("tombstone")):
+        raise XUnavailableError(_unavailable_reason(tweet))
+    if not _string(tweet.get("rest_id")) and not _string(tweet.get("id_str")):
+        raise XUnavailableError("not_found")
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +220,7 @@ def _image_url(media: dict[str, object]) -> str:
     if image:
         return image
     original = _dict(media.get("original_info"))
-    return _original_image_url(_string(original.get("url")))
+    return _original_image_url(_string(original.get("url")) or _string(original.get("original_img_url")))
 
 
 def _video_variants(media: dict[str, object]) -> tuple[XVideoVariant, ...]:
@@ -189,7 +229,7 @@ def _video_variants(media: dict[str, object]) -> tuple[XVideoVariant, ...]:
         payload = _dict(item)
         url = _string(payload.get("url"))
         content_type = _string(payload.get("content_type"))
-        if not url or not content_type:
+        if not url:
             continue
         variants.append(
             XVideoVariant(
@@ -203,14 +243,25 @@ def _video_variants(media: dict[str, object]) -> tuple[XVideoVariant, ...]:
 
 def _media(value: dict[str, object]) -> XMedia | None:
     kind = _string(value.get("type")).lower()
+    kind = {"tweet_photo": "photo", "tweet_video": "video", "tweet_gif": "animated_gif"}.get(kind, kind)
     cover = _image_url(value)
-    video_info = _dict(value.get("video_info"))
     if kind == "photo":
         if not cover:
             return None
         return XMedia(kind="photo", source_url=cover, cover_url=cover, variants=(), duration=0.0)
     if kind in {"video", "animated_gif"}:
         variants = _video_variants(value)
+        if not variants:
+            raw_variants = _list(_dict(value.get("media_info")).get("variants"))
+            variants = tuple(
+                XVideoVariant(
+                    url=_string(_dict(item).get("url")),
+                    content_type=_string(_dict(item).get("content_type")),
+                    bitrate=_int(_dict(item).get("bit_rate")),
+                )
+                for item in raw_variants
+                if _string(_dict(item).get("url"))
+            )
         source = next(
             (
                 item.url
@@ -221,12 +272,15 @@ def _media(value: dict[str, object]) -> XMedia | None:
         )
         if not source and not cover:
             return None
+        duration = _dict(value.get("video_info")).get("duration_millis")
+        if duration is None:
+            duration = _dict(value.get("media_info")).get("duration_millis")
         return XMedia(
             kind=kind,
             source_url=source or cover,
             cover_url=cover,
             variants=variants,
-            duration=max(_int(video_info.get("duration_millis")), 0) / 1000,
+            duration=max(_int(duration), 0) / 1000,
         )
     return None
 
@@ -235,7 +289,15 @@ def _medias(tweet: dict[str, object]) -> tuple[XMedia, ...]:
     legacy = _dict(tweet.get("legacy"))
     extended = _dict(legacy.get("extended_entities"))
     entities = _dict(legacy.get("entities"))
-    raw = _list(extended.get("media")) or _list(entities.get("media"))
+    raw = [item for item in _list(extended.get("media")) if _string(_dict(item).get("type"))]
+    if not raw:
+        raw = [item for item in _list(entities.get("media")) if _string(_dict(item).get("type"))]
+    if not raw:
+        raw = _list(tweet.get("media_entities2"))
+    if not raw:
+        raw = _list(_dict(tweet.get("legacy")).get("media_entities2"))
+    if not raw:
+        raw = _list(tweet.get("mediaDetails"))
     result: list[XMedia] = []
     seen: set[str] = set()
     for item in raw:
@@ -253,14 +315,16 @@ def _medias(tweet: dict[str, object]) -> tuple[XMedia, ...]:
 
 def _author(tweet: dict[str, object]) -> XAuthor:
     user = _dict(_dict(_dict(tweet.get("core")).get("user_results")).get("result"))
+    if not user:
+        user = _dict(tweet.get("user"))
     core = _dict(user.get("core"))
     legacy = _dict(user.get("legacy"))
     avatar = _dict(user.get("avatar"))
-    avatar_url = _string(avatar.get("image_url")).replace("_normal", "_bigger")
+    avatar_url = _string(avatar.get("image_url") or user.get("profile_image_url_https")).replace("_normal", "_bigger")
     return XAuthor(
-        name=_string(core.get("name")) or "X 用户",
-        screen_name=_string(core.get("screen_name")),
-        uid=_string(user.get("rest_id")),
+        name=_string(core.get("name") or user.get("name")) or "X 用户",
+        screen_name=_string(core.get("screen_name") or user.get("screen_name")),
+        uid=_string(user.get("rest_id") or user.get("id_str")),
         avatar_url=avatar_url,
         description=_string(_dict(user.get("profile_bio")).get("description") or legacy.get("description")),
     )
@@ -285,10 +349,10 @@ def _utf16_offset_to_index(text: str, offset: int) -> int:
 
 def _legacy_text(tweet: dict[str, object]) -> str:
     legacy = _dict(tweet.get("legacy"))
-    text = _string(legacy.get("full_text"))
+    text = _string(_dict(tweet.get("details")).get("full_text")) or _string(legacy.get("full_text"))
     if not text:
         return ""
-    display = _list(legacy.get("display_text_range"))
+    display = _list(legacy.get("display_text_range")) or _list(_dict(tweet.get("details")).get("display_text_range"))
     if len(display) == 2:
         try:
             start, end = int(str(display[0])), int(str(display[1]))
@@ -309,7 +373,8 @@ def _note_text(tweet: dict[str, object]) -> str:
 def _timestamp(tweet: dict[str, object]) -> int:
     value = _string(_dict(tweet.get("legacy")).get("created_at"))
     if not value:
-        return 0
+        created_ms = _int(_dict(tweet.get("details")).get("created_at_ms"))
+        return created_ms // 1000 if created_ms > 0 else 0
     try:
         return int(datetime.strptime(value, "%a %b %d %H:%M:%S %z %Y").timestamp())
     except ValueError:
@@ -529,13 +594,14 @@ def _count(value: object) -> int:
 def _metric_counts(tweet: dict[str, object]) -> tuple[int, int, int, int, int, int]:
     legacy = _dict(tweet.get("legacy"))
     views = _dict(tweet.get("views"))
+    counts = _dict(tweet.get("counts"))
     return (
         _count(views.get("count")),
-        _count(legacy.get("favorite_count")),
-        _count(legacy.get("reply_count")),
-        _count(legacy.get("bookmark_count")),
-        _count(legacy.get("quote_count")),
-        _count(legacy.get("retweet_count")),
+        _count(legacy.get("favorite_count")) or _count(counts.get("favorite_count")),
+        _count(legacy.get("reply_count")) or _count(counts.get("reply_count")),
+        _count(legacy.get("bookmark_count")) or _count(counts.get("bookmark_count")),
+        _count(legacy.get("quote_count")) or _count(counts.get("quote_count")),
+        _count(legacy.get("retweet_count")) or _count(counts.get("retweet_count")),
     )
 
 
@@ -589,6 +655,7 @@ def _syndication_nested(tweet: dict[str, object]) -> XTweet | None:
 
 def decode_syndication_tweet(value: dict[str, object]) -> XTweet:
     """将 X 公开嵌入响应转换为共享 XTweet 模型。"""
+    _raise_if_unavailable(value)
     text = _note_text(value) or _clean_text(_string(value.get("text")))
     article_blocks, article_title, article_cover = _article_blocks(value)
     author = _syndication_author(value)
@@ -627,12 +694,17 @@ def decode_tweet(value: object, *, quoted: bool = False) -> XTweet:
     tweet = _unwrap_entry(value)
     if not tweet:
         raise ValueError("tweet data missing")
-    note_text = _note_text(tweet)
+    _raise_if_unavailable(tweet)
+    note_text = _note_text(tweet) or _clean_text(_string(tweet.get("text")))
     article_blocks, article_title, article_cover = _article_blocks(tweet)
     text = note_text or ("" if article_blocks else _legacy_text(tweet))
     author = _author(tweet)
     rest_id = _string(tweet.get("rest_id"))
-    quoted_value = tweet.get("quoted_status_result") or tweet.get("retweeted_status_result")
+    quoted_value = (
+        tweet.get("quoted_status_result")
+        or tweet.get("retweeted_status_result")
+        or _dict(tweet.get("quoted_tweet_results")).get("result")
+    )
     nested = decode_tweet(quoted_value, quoted=True) if quoted_value and not quoted else None
     legacy = _dict(tweet.get("legacy"))
     translated, translated_lang = _translation(tweet)
@@ -651,7 +723,7 @@ def decode_tweet(value: object, *, quoted: bool = False) -> XTweet:
         card=_link_card(tweet),
         poll=_poll(tweet),
         quoted=nested,
-        possibly_sensitive=bool(legacy.get("possibly_sensitive")),
+        possibly_sensitive=bool(legacy.get("possibly_sensitive") or tweet.get("possibly_sensitive")),
         view_count=views,
         like_count=likes,
         reply_count=replies,
@@ -666,9 +738,17 @@ def decode_tweet(value: object, *, quoted: bool = False) -> XTweet:
 def decode_response(value: object) -> XTweet:
     if not isinstance(value, dict):
         raise ValueError("response is not an object")
-    entry = _dict(_dict(value.get("data")).get("tweetResult"))
+    data = _dict(value.get("data"))
+    graphql_tweet = _dict(_dict(data.get("tweetResult")).get("result"))
+    entry = graphql_tweet or _dict(data.get("tweet_result_by_rest_id"))
     if entry:
         return decode_tweet(entry)
-    if _string(value.get("__typename")) == "Tweet" or _string(value.get("id_str")):
+    if (
+        _string(data.get("__typename")) == "Tweet"
+        or _string(value.get("__typename")) == "Tweet"
+        or _string(value.get("id_str"))
+    ):
         return decode_syndication_tweet(value)
+    if data:
+        raise XUnavailableError("not_found")
     raise ValueError("tweet payload is missing")
