@@ -18,6 +18,7 @@ from .models import (
     IMAGE_HOST,
     IwaraImageRaw,
     IwaraVideoRaw,
+    VideoQualityItem,
     VideoFilesResponse,
     avatar_url,
     image_urls,
@@ -193,11 +194,14 @@ class IwaraParser(BaseParser):
         client = self._get_client()
         try:
             raw_files = await client.fetch_video_files(file_url, x_version=x_version)
-            files_resp = msgspec.json.decode(raw_files, type=VideoFilesResponse)
+            try:
+                quality_items = msgspec.json.decode(raw_files, type=list[VideoQualityItem])
+            except msgspec.ValidationError:
+                quality_items = msgspec.json.decode(raw_files, type=VideoFilesResponse).results
         finally:
             await client.close()
 
-        download_url, selected = choose_quality_url(files_resp.results, quality)
+        download_url, selected = choose_quality_url(quality_items, quality)
         if not is_iwara_url(download_url):
             raise ParseException("Iwara 视频下载地址来源异常")
         return download_url, selected

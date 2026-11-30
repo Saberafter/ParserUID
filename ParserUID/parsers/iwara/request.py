@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 from ...utils.exceptions import ParseException
 
 API_HOST: Final[str] = "api.iwara.tv"
-IMPERSONATE: Final[str] = "chrome120"
+IMPERSONATE: Final[str] = "chrome131"
 CHALLENGE_MARKERS: Final[tuple[str, ...]] = (
     "just a moment",
     "cf-chl-",

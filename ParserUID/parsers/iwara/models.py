@@ -74,6 +74,7 @@ class IwaraImageRaw(Struct):
 
 class VideoQualitySrc(Struct, frozen=True):
     download: str = ""
+    view: str = ""
 
 
 class VideoQualityItem(Struct):
@@ -121,7 +122,7 @@ def image_urls(file: IwaraFileRaw, *, large: bool) -> str:
 def choose_quality_url(results: Sequence[VideoQualityItem], quality: str) -> tuple[str, str]:
     available: dict[str, str] = {}
     for item in results:
-        download = item.src.download
+        download = item.src.download or item.src.view
         if not download:
             continue
         url = download if download.startswith("http") else f"https:{download}"
