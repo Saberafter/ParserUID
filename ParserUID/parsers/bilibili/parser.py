@@ -141,11 +141,12 @@ class BilibiliParser(BaseParser):
         "nexusedgeio.com",
         "ahdohpiechei.com",
     )
-    # 海外 EdgeOne/OV 节点易返回 HTTP 567/403，为同签名 UPOS 流补充国内稳定镜像兜底
+    # 海外 EdgeOne/OV 节点易返回 HTTP 567/403，按实测速度优先排序同签名国内 UPOS 稳定镜像
     FALLBACK_UPOS_HOSTS: ClassVar[tuple[str, ...]] = (
-        "upos-sz-mirrorcos.bilivideo.com",
-        "upos-sz-mirrorali.bilivideo.com",
+        "upos-sz-estgcos.bilivideo.com",
         "upos-sz-mirrorhw.bilivideo.com",
+        "upos-sz-mirrorali.bilivideo.com",
+        "upos-sz-mirrorcos.bilivideo.com",
     )
 
     def __init__(self, config: ParserItemConfig | None = None) -> None:
