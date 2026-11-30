@@ -10,6 +10,7 @@ from datetime import datetime
 
 from PIL import Image, ImageFilter
 
+from ...utils.pdf import stream_images_to_pdf
 from ...utils.exceptions import ParseException
 
 
@@ -75,23 +76,7 @@ def blur_image(image_path: Path, radius: int = 5) -> Path:
 
 
 def images_to_pdf(image_paths: list[Path], output_path: Path) -> Path:
-    if not image_paths:
-        raise ParseException("图片列表为空")
-    images: list[Image.Image] = []
-    try:
-        for image_path in image_paths:
-            with Image.open(image_path) as image:
-                images.append(image.convert("RGB"))
-        images[0].save(
-            output_path,
-            "PDF",
-            save_all=True,
-            append_images=images[1:],
-        )
-    finally:
-        for image in images:
-            image.close()
-    return output_path
+    return stream_images_to_pdf(image_paths, output_path, empty_error="图片列表为空")
 
 
 def _zip_frames(
@@ -151,15 +136,21 @@ def ugoira_to_pdf(
     frames: list[dict[str, object]],
     output_path: Path,
 ) -> Path:
-    images, _ = _zip_frames(zip_path, frames, mode="RGB")
+    """逐帧流式将 Pixiv 动图 zip 写入 PDF，避免把全部帧同时加载进内存。"""
     try:
-        images[0].save(
-            output_path,
-            "PDF",
-            save_all=True,
-            append_images=images[1:],
-        )
-    finally:
-        for image in images:
-            image.close()
-    return output_path
+        with zipfile.ZipFile(zip_path) as archive:
+            def _iter_frames():
+                for frame in frames:
+                    file_name = str(frame.get("file") or "")
+                    if not file_name:
+                        continue
+                    with archive.open(file_name) as source:
+                        yield source
+
+            return stream_images_to_pdf(
+                _iter_frames(),
+                output_path,
+                empty_error="Pixiv 动图帧列表为空",
+            )
+    except (KeyError, OSError, zipfile.BadZipFile) as exc:
+        raise ParseException("Pixiv 动图帧提取失败") from exc
