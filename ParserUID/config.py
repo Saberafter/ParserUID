@@ -32,9 +32,15 @@ CONFIG_DEFAULT: dict[str, GSC] = {
         data=True,
     ),
     "onebot_emoji_reaction": GsBoolConfig(
-        title="对 OneBotUID 触发解析时启用贴表情",
-        desc="仅在通过 [OneBotUID](https://github.com/xiowo/OneBotUID) 连接至 GsCore 时生效；解析命中后对触发消息贴睁眼表情，未安装 OneBotUID 时自动跳过。",
+        title="解析命中时对原消息贴表情",
+        desc="开启后，解析命中时立即对触发消息贴回应表情（同时兼容 OneBotUID 与 AstrBot gscore_adapter / NapCat）。",
         data=False,
+    ),
+    "onebot_emoji_reaction_id": GsStrConfig(
+        title="解析命中贴表情 ID",
+        desc="QQ 表情 ID，默认 289（睁眼）；常用：124（OK）、76（赞）、424（续火）、277（汪汪）。",
+        data="289",
+        regex=r"^\d+$",
     ),
     "send_render_preview": GsBoolConfig(
         title="发送渲染预览卡片",
@@ -280,8 +286,14 @@ def trigger_feedback_text(platform_display_name: str) -> str:
 
 
 def onebot_emoji_reaction_enabled() -> bool:
-    """返回是否对 OneBotUID 触发的解析消息贴表情。"""
+    """返回是否对触发解析的消息贴回应表情。"""
     return bool(parser_config.get_config("onebot_emoji_reaction").data)
+
+
+def onebot_emoji_reaction_id() -> str:
+    """返回解析命中时所贴 QQ 表情 ID，异常时回落默认 289（睁眼）。"""
+    raw = str(parser_config.get_config("onebot_emoji_reaction_id").data or "").strip()
+    return raw if raw.isdigit() else "289"
 
 
 def max_file_size_bytes() -> int:

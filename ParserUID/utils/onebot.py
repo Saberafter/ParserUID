@@ -5,8 +5,11 @@ from __future__ import annotations
 import importlib
 from typing import Protocol, TypedDict, runtime_checkable
 
+from gsuid_core.bot import Bot
 from gsuid_core.logger import logger
-from gsuid_core.models import Event
+from gsuid_core.models import Event, Message
+
+from ..config import onebot_emoji_reaction_id
 
 _ONEBOT_API_MODULES = (
     "plugins.OneBotUID.api",
@@ -98,36 +101,47 @@ async def send_music_card(ev: Event, signed_json: str) -> bool:
     return True
 
 
-async def react_to_trigger_message(ev: Event) -> bool:
-    """通过 OneBotUID 对触发解析的消息贴睁眼表情。"""
+async def react_to_trigger_message(ev: Event, bot: Bot | None = None) -> bool:
+    """对触发解析的消息贴表情（优先 OneBotUID，否则经适配器控制包走 NapCat/OneBot）。"""
     if not ev.msg_id:
         return False
 
-    api = _load_onebot_api()
-    if api is None:
-        logger.debug("[Parser·贴表情] 未安装 OneBotUID，已跳过")
-        return False
-
+    emoji_id = onebot_emoji_reaction_id() or _ONEBOT_EMOJI_ID
     params: _EmojiLikeParams = {
-        "message_id": ev.msg_id,
-        "emoji_id": _ONEBOT_EMOJI_ID,
+        "message_id": str(ev.msg_id),
+        "emoji_id": emoji_id,
         "set": True,
     }
-    try:
-        await api.call_bot_api(
-            "set_msg_emoji_like",
-            params,
-            ev.bot_self_id,
-            _ONEBOT_CALL_TIMEOUT,
-        )
-    except api.OneBotApiError as exc:
-        logger.warning(f"[Parser·贴表情] OneBotUID 接口不可用 | error_type={type(exc).__name__}")
-        return False
-    except Exception as exc:
-        logger.warning(f"[Parser·贴表情] 贴表情失败 | error_type={type(exc).__name__}")
+
+    api = _load_onebot_api()
+    if api is not None:
+        try:
+            await api.call_bot_api(
+                "set_msg_emoji_like",
+                params,
+                ev.bot_self_id,
+                _ONEBOT_CALL_TIMEOUT,
+            )
+        except api.OneBotApiError as exc:
+            logger.warning(f"[Parser·贴表情] OneBotUID 接口不可用 | error_type={type(exc).__name__}")
+            return False
+        except Exception as exc:
+            logger.warning(f"[Parser·贴表情] 贴表情失败 | error_type={type(exc).__name__}")
+            return False
+        logger.debug(f"[Parser·贴表情] 已请求 OneBotUID 贴表情 | emoji_id={emoji_id}")
+        return True
+
+    if bot is None or ev.bot_id not in {"onebot", "aiocqhttp"}:
+        logger.debug("[Parser·贴表情] 未安装 OneBotUID 且当前非 OneBot 适配器，已跳过")
         return False
 
-    logger.debug("[Parser·贴表情] 已请求 OneBotUID 贴睁眼表情")
+    try:
+        await bot.send([Message(type="excute_emoji_like", data=dict(params))])
+    except Exception as exc:
+        logger.warning(f"[Parser·贴表情] 通过适配器发送贴表情控制包失败 | error_type={type(exc).__name__}")
+        return False
+
+    logger.debug(f"[Parser·贴表情] 已通过适配器下发贴表情控制包 | emoji_id={emoji_id}")
     return True
 
 

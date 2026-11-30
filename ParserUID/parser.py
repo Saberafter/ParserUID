@@ -415,8 +415,8 @@ class ParserRuntime:
             await self._send_trigger_feedback(bot, matched.parser.platform.display_name)
         if onebot_emoji_reaction_enabled():
             reaction_task = asyncio.create_task(
-                react_to_trigger_message(ev),
-                name=f"ParserUID:OneBotUID-Reaction:{matched.keyword}",
+                react_to_trigger_message(ev, bot=bot),
+                name=f"ParserUID:OneBot-Reaction:{matched.keyword}",
             )
             self._tasks.add(reaction_task)
             reaction_task.add_done_callback(self._on_task_done)
