@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 from typing import Literal, Protocol, TypeAlias, runtime_checkable
 from pathlib import Path
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from gsuid_core.bot import Bot
 from gsuid_core.logger import logger
@@ -20,8 +21,11 @@ from .config import (
     max_file_size_bytes,
     qq_music_card_enabled,
     music_as_voice_enabled,
+    render_preview_enabled,
     max_audio_duration_seconds,
     max_video_duration_seconds,
+    result_text_with_preview_enabled,
+    result_image_with_preview_enabled,
 )
 from .utils.utils import format_size_bytes, format_duration_seconds
 from .utils.ffmpeg import probe_duration
@@ -31,11 +35,58 @@ from .utils.exceptions import DEFAULT_USER_ERROR, ResourceLimitException, saniti
 from .utils.music_card import MusicCardInfo, sign_music_card
 
 _CURRENT_SEND_PROXY: ContextVar[str | None] = ContextVar("parser_uid_send_proxy", default=None)
+_PREVIEW_SENT_STATE: ContextVar[list[bool] | None] = ContextVar("parser_uid_preview_sent", default=None)
 
 
 def send_proxy_context() -> ContextVar[str | None]:
     """返回当前发送链路的代理上下文，供解析器调度临时设置。"""
     return _CURRENT_SEND_PROXY
+
+
+@contextmanager
+def preview_sent_scope() -> Iterator[list[bool]]:
+    """为单次解析任务创建预览卡片发送状态作用域，用于判断是否已发出卡片。"""
+    state = [False]
+    token = _PREVIEW_SENT_STATE.set(state)
+    try:
+        yield state
+    finally:
+        _PREVIEW_SENT_STATE.reset(token)
+
+
+def _mark_preview_sent() -> None:
+    """标记当前解析任务已成功发送预览卡片。"""
+    state = _PREVIEW_SENT_STATE.get()
+    if state is not None:
+        state[0] = True
+
+
+def _is_preview_sent() -> bool:
+    """查询当前任务是否已成功发送预览卡片；无作用域时回退至全局开关。"""
+    state = _PREVIEW_SENT_STATE.get()
+    if state is not None:
+        return state[0]
+    return render_preview_enabled()
+
+
+def filter_preview_redundant_contents(
+    contents: Sequence[ContentItem],
+    *,
+    allow_text: bool,
+    allow_image: bool,
+) -> list[ContentItem]:
+    """在预览卡片已发送时，按配置过滤与卡片重复的文字或图片项，保留视频/音频/文件。"""
+    if allow_text and allow_image:
+        return list(contents)
+    filtered: list[ContentItem] = []
+    for item in contents:
+        kind = item.kind()
+        if kind == "text" and not allow_text:
+            continue
+        if kind == "image" and not allow_image:
+            continue
+        filtered.append(item)
+    return filtered
 
 
 MediaKind: TypeAlias = Literal["image", "video", "audio", "file"]
@@ -109,7 +160,6 @@ async def send_description(
     description: PreviewCard,
 ) -> None:
     """通过插件渲染器生成并发送描述卡片。"""
-    del ev
     from .render.runtime import render_preview
 
     image_path = await render_preview(
@@ -120,7 +170,10 @@ async def send_description(
     if image_path is None:
         logger.warning("[Parser·发送] 描述卡片渲染失败")
         return
-    await send_preview_card(bot, image_path)
+    reply_id = str(getattr(ev, "msg_id", "") or "").strip() or None
+    sent = await send_preview_card(bot, image_path, reply_id=reply_id)
+    if sent:
+        _mark_preview_sent()
 
 
 def build_text_fallback(
@@ -146,7 +199,7 @@ def build_text_fallback(
     return "\n".join(lines)
 
 
-async def send_preview_card(bot: Bot, image_path: Path) -> bool:
+async def send_preview_card(bot: Bot, image_path: Path, *, reply_id: str | None = None) -> bool:
     """发送已由渲染层生成的本地预览卡片。"""
     try:
         segment = await asyncio.to_thread(MessageSegment.image, image_path)
@@ -154,6 +207,8 @@ async def send_preview_card(bot: Bot, image_path: Path) -> bool:
         logger.error(f"[Parser·发送] 预览卡片读取失败 | error_type={type(exc).__name__}")
         return False
 
+    if reply_id:
+        return await _send(bot, [Message(type="reply", data=reply_id), segment])
     return await _send(bot, segment)
 
 
@@ -164,6 +219,7 @@ async def send_parse_result(
     summary: ResultSummary | None = None,
     forward_threshold: int = DEFAULT_FORWARD_THRESHOLD,
     supports_node: bool = True,
+    reply_id: str | None = None,
 ) -> bool:
     """按输入顺序发送解析结果；返回是否已交给 Core 发送队列。"""
     _validate_contents(contents)
@@ -198,7 +254,8 @@ async def send_parse_result(
         logger.info(f"[Parser·发送] 使用合并转发 | count={len(contents)}")
         sent = await _send(bot, [MessageSegment.node(segments)])
     elif segments:
-        sent = await _send(bot, segments)
+        outbound = [Message(type="reply", data=reply_id), *segments] if reply_id else segments
+        sent = await _send(bot, outbound)
 
     if failures:
         # 失败提示独立发送，避免被合并转发适配器吞掉或延迟展示。
@@ -421,12 +478,27 @@ async def send_result_for_event(
     summary: ResultSummary | None = None,
 ) -> bool:
     """按单个事件使用 ParserUID 当前生效的配置发送。"""
+    preview_sent = _is_preview_sent()
+    outbound_contents: Sequence[ContentItem] = contents
+    if preview_sent and contents:
+        outbound_contents = filter_preview_redundant_contents(
+            contents,
+            allow_text=result_text_with_preview_enabled(),
+            allow_image=result_image_with_preview_enabled(),
+        )
+        if not outbound_contents:
+            logger.info("[Parser·发送] 预览卡片已覆盖当前图文结果，跳过重复发送")
+            return False
+
+    # 仅在未发出预览卡片时把引用挂在结果消息上，避免卡片和正文/媒体重复套引用。
+    reply_id = None if preview_sent else (str(getattr(ev, "msg_id", "") or "").strip() or None)
     return await send_parse_result(
         bot,
-        contents,
+        outbound_contents,
         summary=summary,
         forward_threshold=max(0, int(parser_config.get_config("node_threshold").data)),
         supports_node=str(sp_config.get_config("EnableForwardMessage").data) in {"允许", "合并为一条消息"},
+        reply_id=reply_id,
     )
 
 

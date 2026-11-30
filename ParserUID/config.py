@@ -51,6 +51,16 @@ CONFIG_DEFAULT: dict[str, GSC] = {
         desc="关闭后，解析器调用 result() 时丢弃解析结果，不再发送媒体内容。",
         data=True,
     ),
+    "send_result_text_with_preview": GsBoolConfig(
+        title="卡片模式下发送结果文字",
+        desc="发送渲染预览卡片后，是否在解析结果中继续发送纯文字内容；关闭预览卡片或卡片渲染失败时自动保留文字。",
+        data=False,
+    ),
+    "send_result_image_with_preview": GsBoolConfig(
+        title="卡片模式下发送结果图片",
+        desc="发送渲染预览卡片后，是否在解析结果中继续发送原图内容（搭配合并转发阈值 2 可实现单图直发、多图合并）；关闭后仅保留视频、音频与文件。",
+        data=True,
+    ),
     "send_music_as_voice": GsBoolConfig(
         title="音乐解析发送语音",
         desc="开启后音乐解析结果以语音发送；关闭后以文件发送。",
@@ -236,6 +246,16 @@ def large_render_compression_enabled() -> bool:
 def parse_result_enabled() -> bool:
     """返回是否发送解析器返回的结果内容。"""
     return bool(parser_config.get_config("send_parse_result").data)
+
+
+def result_text_with_preview_enabled() -> bool:
+    """返回发送预览卡片后是否继续在解析结果中发送纯文字。"""
+    return bool(parser_config.get_config("send_result_text_with_preview").data)
+
+
+def result_image_with_preview_enabled() -> bool:
+    """返回发送预览卡片后是否继续在解析结果中发送原图。"""
+    return bool(parser_config.get_config("send_result_image_with_preview").data)
 
 
 def music_as_voice_enabled() -> bool:

@@ -497,15 +497,18 @@ class ParserRuntime:
             await self._notify_error(bot, format_user_error(exc, matched.parser.platform.display_name))
 
     async def _parse_and_send(self, bot: Bot, ev: Event, matched: ParserMatch) -> None:
+        from .sender import preview_sent_scope
+
         async def desc_sink(description: Description) -> None:
             await self._send_description(bot, ev, description)
 
-        result = await matched.parser.parse(
-            matched.keyword,
-            matched.searched,
-            desc_sink=desc_sink,
-        )
-        await self._send_result(bot, ev, result)
+        with preview_sent_scope():
+            result = await matched.parser.parse(
+                matched.keyword,
+                matched.searched,
+                desc_sink=desc_sink,
+            )
+            await self._send_result(bot, ev, result)
 
     async def _notify_error(self, bot: Bot, message: str) -> None:
         try:
