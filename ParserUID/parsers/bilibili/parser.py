@@ -6,7 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING, ClassVar, TypedDict
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 from collections.abc import Mapping, Sequence
 
 import msgspec
@@ -140,6 +140,12 @@ class BilibiliParser(BaseParser):
         "mountaintoys.cn",
         "nexusedgeio.com",
         "ahdohpiechei.com",
+    )
+    # 海外 EdgeOne/OV 节点易返回 HTTP 567/403，为同签名 UPOS 流补充国内稳定镜像兜底
+    FALLBACK_UPOS_HOSTS: ClassVar[tuple[str, ...]] = (
+        "upos-sz-mirrorcos.bilivideo.com",
+        "upos-sz-mirrorali.bilivideo.com",
+        "upos-sz-mirrorhw.bilivideo.com",
     )
 
     def __init__(self, config: ParserItemConfig | None = None) -> None:
@@ -683,7 +689,43 @@ class BilibiliParser(BaseParser):
         allowed = [url for url in candidates if is_allowed_media_host(url)]
         direct = [url for url in allowed if is_bilibili_media_host(url) and not self._is_pcdn_url(url)]
         pcdn = [url for url in allowed if self._is_pcdn_url(url)]
-        return direct + pcdn
+        return self._expand_upos_mirrors(direct) + pcdn
+
+    @classmethod
+    def _is_overseas_upos_host(cls, host: str) -> bool:
+        return host.startswith("upos-") and (host.endswith("ov.bilivideo.com") or host.endswith("ov.bilivideo.cn"))
+
+    @classmethod
+    def _is_upos_host(cls, host: str) -> bool:
+        return host.startswith("upos-") and (host.endswith(".bilivideo.com") or host.endswith(".bilivideo.cn"))
+
+    @classmethod
+    def _expand_upos_mirrors(cls, urls: Sequence[str]) -> list[str]:
+        """为 UPOS 流补充稳定国内镜像；海外 OV 节点（易触发 567/403）自动降权至稳定镜像之后。"""
+        preferred: list[str] = []
+        overseas: list[str] = []
+        mirrors: list[str] = []
+        seen: set[str] = set()
+
+        def _append_unique(bucket: list[str], value: str) -> None:
+            if value not in seen:
+                seen.add(value)
+                bucket.append(value)
+
+        for raw_url in urls:
+            parsed = urlparse(raw_url)
+            host = (parsed.hostname or "").lower()
+            if cls._is_overseas_upos_host(host):
+                for mirror_host in cls.FALLBACK_UPOS_HOSTS:
+                    _append_unique(mirrors, urlunparse(parsed._replace(netloc=mirror_host)))
+                _append_unique(overseas, raw_url)
+            else:
+                _append_unique(preferred, raw_url)
+                if cls._is_upos_host(host):
+                    for mirror_host in cls.FALLBACK_UPOS_HOSTS:
+                        _append_unique(mirrors, urlunparse(parsed._replace(netloc=mirror_host)))
+
+        return preferred + mirrors + overseas
 
     def _normalize_streams(self, streams: object, *, kind: str) -> list[StreamCandidate]:
         if not isinstance(streams, list):
@@ -699,7 +741,7 @@ class BilibiliParser(BaseParser):
             urls = [base, *backup]
             direct_urls = [u for u in urls if is_bilibili_media_host(u) and not self._is_pcdn_url(u)]
             if direct_urls:
-                urls = direct_urls
+                urls = self._expand_upos_mirrors(direct_urls)
             elif any(is_allowed_media_host(u) for u in urls):
                 # B 站偶发把主地址和备份地址全部下发到 PCDN。此时直连地址
                 # 不存在，保留原始候选作为兜底，避免整条视频被误判为无流。
