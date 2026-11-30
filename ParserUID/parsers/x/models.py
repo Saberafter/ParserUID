@@ -752,3 +752,140 @@ def decode_response(value: object) -> XTweet:
     if data:
         raise XUnavailableError("not_found")
     raise ValueError("tweet payload is missing")
+def _fxtwitter_media(tweet: dict[str, object]) -> tuple[XMedia, ...]:
+    media_root = _dict(tweet.get("media"))
+    raw_items = _list(media_root.get("all"))
+    if not raw_items:
+        raw_items = [
+            *[{"type": "photo", **_dict(p)} for p in _list(media_root.get("photos")) if isinstance(p, dict)],
+            *[{"type": "video", **_dict(v)} for v in _list(media_root.get("videos")) if isinstance(v, dict)],
+        ]
+    result: list[XMedia] = []
+    seen: set[str] = set()
+    for raw in raw_items:
+        item = _dict(raw)
+        raw_type = _string(item.get("type")).lower()
+        if raw_type in {"photo", "image"}:
+            url = _original_image_url(_first_media_url(item.get("url")))
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            result.append(XMedia(kind="photo", source_url=url, cover_url=url, variants=(), duration=0.0))
+        elif raw_type in {"video", "gif", "animated_gif"}:
+            kind = "animated_gif" if raw_type in {"gif", "animated_gif"} else "video"
+            cover = _original_image_url(_first_media_url(item.get("thumbnail_url")))
+            variants: list[XVideoVariant] = []
+            for raw_v in _list(item.get("variants")):
+                v = _dict(raw_v)
+                v_url = _first_media_url(v.get("url"))
+                if v_url:
+                    variants.append(
+                        XVideoVariant(
+                            url=v_url,
+                            content_type=_string(v.get("content_type")) or "video/mp4",
+                            bitrate=_int(v.get("bitrate")),
+                        )
+                    )
+            direct_url = _first_media_url(item.get("url"))
+            if direct_url and not any(v.url == direct_url for v in variants):
+                variants.append(
+                    XVideoVariant(url=direct_url, content_type="video/mp4", bitrate=_int(item.get("bitrate")) or 1)
+                )
+            best_mp4 = max(
+                (v for v in variants if v.content_type == "video/mp4"),
+                key=lambda v: v.bitrate,
+                default=None,
+            )
+            source = best_mp4.url if best_mp4 else direct_url
+            if not source or source in seen:
+                continue
+            seen.add(source)
+            try:
+                duration = max(float(item.get("duration") or 0.0), 0.0)
+            except (TypeError, ValueError):
+                duration = 0.0
+            result.append(
+                XMedia(
+                    kind=kind,
+                    source_url=source,
+                    cover_url=cover,
+                    variants=tuple(variants),
+                    duration=duration,
+                )
+            )
+    return tuple(result)
+
+
+def _fxtwitter_poll(tweet: dict[str, object]) -> XPoll | None:
+    poll = _dict(tweet.get("poll"))
+    raw_choices = _list(poll.get("choices"))
+    if not raw_choices:
+        return None
+    choices = tuple(
+        XPollChoice(
+            label=_string(_dict(item).get("label")),
+            votes=_count(_dict(item).get("count")),
+            image_url="",
+        )
+        for item in raw_choices
+        if _string(_dict(item).get("label"))
+    )
+    if not choices:
+        return None
+    return XPoll(
+        choices=choices,
+        closed=bool(poll.get("time_left_en") == "Final results"),
+        close_at=_string(poll.get("ends_at")),
+    )
+
+
+def decode_fxtwitter_tweet(value: dict[str, object], *, quoted: bool = False) -> XTweet:
+    """将 api.fxtwitter.com 响应转换为共享 XTweet 模型（免 Cookie 兜底）。"""
+    tweet = _dict(value.get("tweet")) if "tweet" in value else _dict(value)
+    rest_id = _string(tweet.get("id"))
+    if not rest_id:
+        raise XUnavailableError("not_found")
+    author_raw = _dict(tweet.get("author"))
+    avatar = _original_image_url(_string(author_raw.get("avatar_url")))
+    author = XAuthor(
+        name=_string(author_raw.get("name")) or "X 用户",
+        screen_name=_string(author_raw.get("screen_name")),
+        uid=_string(author_raw.get("id")),
+        avatar_url=avatar.replace("_normal", "_bigger"),
+        description=_string(author_raw.get("description")),
+    )
+    raw_text = _string(_dict(tweet.get("raw_text")).get("text"))
+    text = _clean_text(raw_text or _string(tweet.get("text")))
+    quoted_raw = tweet.get("quote")
+    nested = (
+        decode_fxtwitter_tweet(_dict(quoted_raw), quoted=True)
+        if isinstance(quoted_raw, dict) and not quoted
+        else None
+    )
+    source_url = _string(tweet.get("url")) or (
+        f"https://x.com/{author.screen_name}/status/{rest_id}" if author.screen_name else f"https://x.com/i/status/{rest_id}"
+    )
+    return XTweet(
+        rest_id=rest_id,
+        author=author,
+        text=text,
+        lang=_string(tweet.get("lang")),
+        timestamp=_count(tweet.get("created_timestamp")),
+        source_url=source_url,
+        media=_fxtwitter_media(tweet),
+        title="",
+        article_cover_url="",
+        article_blocks=(),
+        card=None,
+        poll=_fxtwitter_poll(tweet),
+        quoted=nested,
+        possibly_sensitive=bool(tweet.get("possibly_sensitive")),
+        view_count=_count(tweet.get("views")),
+        like_count=_count(tweet.get("likes")),
+        reply_count=_count(tweet.get("replies")),
+        bookmark_count=_count(tweet.get("bookmarks")),
+        quote_count=_count(tweet.get("quotes")),
+        retweet_count=_count(tweet.get("retweets")),
+        translated_text="",
+        translated_lang=_string(tweet.get("lang")),
+    )

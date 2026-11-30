@@ -18,6 +18,7 @@ from .models import (
     XTweet,
     XUnavailableError,
     decode_response,
+    decode_fxtwitter_tweet,
 )
 from ...sender import ContentItem
 from ...utils.models import Platform
@@ -31,6 +32,7 @@ V2_BEARER = (
 GRAPHQL_TWEET_URL = "https://x.com/i/api/graphql/-GMof_5oJA0AyqlzZpJS2w/TweetResultByRestId"
 GUEST_ACTIVATE_URL = "https://api.x.com/1.1/guest/activate.json"
 TRANSLATION_URL = "https://x.com/i/api/1.1/strato/column/None/translation.json"
+FXTWITTER_TWEET_URL = "https://api.fxtwitter.com/status/{tweet_id}"
 WEB_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
@@ -353,19 +355,56 @@ class XParser(BaseParser):
             cover_url=first_cover_url(quoted) or None,
         )
 
+    async def _request_fxtwitter_tweet(self, tweet_id: str) -> XTweet | None:
+        """官方访客接口受限或敏感内容不可见时，免 Cookie 兜底走 FxTwitter 公共接口。"""
+        client = await self.get_client()
+        try:
+            response = await client.get(
+                FXTWITTER_TWEET_URL.format(tweet_id=tweet_id),
+                headers={"Accept": "application/json", "User-Agent": "ParserUID/1.0"},
+            )
+        except (httpx.HTTPError, TimeoutError):
+            return None
+        if response.status_code >= 400:
+            return None
+        try:
+            payload = msgspec.json.decode(response.content)
+        except msgspec.DecodeError:
+            return None
+        if not isinstance(payload, dict) or payload.get("code") != 200:
+            return None
+        try:
+            tweet = decode_fxtwitter_tweet({str(k): v for k, v in payload.items()})
+        except (XUnavailableError, ValueError, TypeError):
+            return None
+        return tweet if tweet.has_content else None
+
     @handle("x.com", STATUS_PATTERN.format(host=r"x\.com"))
     @handle("twitter.com", STATUS_PATTERN.format(host=r"twitter\.com"))
     async def _parse(self, searched: re.Match[str]) -> Sequence[ContentItem]:
         tweet_id = searched.group("tweet_id")
-        payload = await self._request_tweet(tweet_id)
+        tweet: XTweet | None = None
+        primary_error: ParseException | None = None
         try:
-            tweet = decode_response(payload)
-        except XUnavailableError as exc:
-            raise ParseException(_unavailable_message(exc.reason)) from exc
-        except (ValueError, TypeError, msgspec.ValidationError) as exc:
-            raise ParseException("X 帖子不存在、已删除或当前不可见") from exc
-        if not tweet.has_content:
-            raise ParseException("X 帖子没有可解析的内容")
+            payload = await self._request_tweet(tweet_id)
+            try:
+                candidate = decode_response(payload)
+            except XUnavailableError as exc:
+                primary_error = ParseException(_unavailable_message(exc.reason))
+            except (ValueError, TypeError, msgspec.ValidationError):
+                primary_error = ParseException("X 帖子不存在、已删除或当前不可见")
+            else:
+                if candidate.has_content:
+                    tweet = candidate
+                else:
+                    primary_error = ParseException("X 帖子没有可解析的内容")
+        except ParseException as exc:
+            primary_error = exc
+
+        if tweet is None:
+            tweet = await self._request_fxtwitter_tweet(tweet_id)
+        if tweet is None:
+            raise primary_error or ParseException("X 帖子不存在、已删除或当前不可见")
         if tweet.possibly_sensitive and self.get_config_value("sensitive_mode", "warn") == "skip":
             raise ParseException("该帖子被作者标记为敏感内容，已按设置跳过")
 
