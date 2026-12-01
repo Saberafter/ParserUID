@@ -22,6 +22,30 @@ PROFILE_ID64_PATTERN = r"steamcommunity\.com/profiles/(?P<steam_id64>\d{16,20})"
 PROFILE_VANITY_PATTERN = r"steamcommunity\.com/id/(?P<vanity>[A-Za-z0-9_\-.]+)"
 SHORT_URL_PATTERN = r"https?://s\.team/[A-Za-z0-9._/?%&+=\-#]+"
 
+# steam <游戏名> 极速搜游戏口令正则（内建三重防误触护栏）：
+# 1. 严格位于整条消息最开头，不能带 / 或前缀，长度 1~36 且不含问句/长句标点与链接特征；
+# 2. 完整排除 steam_status_monitor_V3 全部子命令；
+# 3. 排除高频日常吐槽、疑问词、平台与硬件词开头。
+_MONITOR_SUBCOMMANDS = (
+    r"(?:on|off|addid|delid|bl|game|price|px|list|alllist|config|set|rs|rank|allrank|"
+    r"rank_on|help|openbox|fonts|mygames|syncgames|push_group|delpush_group|"
+    r"clear_allids|clear_groupids|achievement_on|achievement_off|"
+    r"test_[a-z0-9_]+|qq菜单\S*|清除缓存)(?:\s|$)"
+)
+_CHAT_NOISE_PREFIXES = (
+    r"(?:又|炸|崩|挂|卡|慢|登不上|上不去|打不开|连不上|离线|断网|维护|更新|下载|报错|错误|"
+    r"怎么|咋|为啥|为什么|是不是|有没有|能不能|可以|帮我|求|有啥|什么|推荐|打折|特卖|"
+    r"夏促|冬促|秋促|春促|史低|好友|账号|密码|令牌|社区|商店|客户端|服务器|云存档|库存|"
+    r"余额|充值|礼品卡|礼物|家庭|退款|客服|官网|deck\b|os\b|vr\b|link\b|guard\b|api\b|id\b)"
+)
+STORE_SEARCH_PATTERN = (
+    r"(?is)^\s*steam\s+"
+    rf"(?!{_MONITOR_SUBCOMMANDS})"
+    rf"(?!{_CHAT_NOISE_PREFIXES})"
+    r"(?!https?://)"
+    r"(?P<query>[^/?？!！。，,；;\r\n]{1,36})\s*$"
+)
+
 
 def _format_count(value: int | None) -> str:
     if value is None:
@@ -119,6 +143,12 @@ class SteamParser(BaseParser):
         except (TypeError, ValueError):
             return 4
 
+    def _search_command_enabled(self) -> bool:
+        raw = self.config.values.get("enable_search_command", True)
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).strip().lower() != "false"
+
     async def _build_steam_client(self) -> SteamClient:
         http_client = await self.get_client()
         api_key = self.get_config_value("steam_api_key", "").strip()
@@ -168,6 +198,27 @@ class SteamParser(BaseParser):
         client = await self._build_steam_client()
         info = await client.fetch_profile(vanity, is_vanity=True)
         return await self._emit_profile(info)
+
+    @handle("steam ", STORE_SEARCH_PATTERN)
+    @handle("Steam ", STORE_SEARCH_PATTERN)
+    @handle("STEAM ", STORE_SEARCH_PATTERN)
+    async def parse_store_search(self, searched: re.Match[str]) -> Sequence[ContentItem]:
+        if not self._search_command_enabled():
+            return self.result([])
+        query = (searched.group("query") or "").strip()
+        if not query or ".com" in query.lower() or "s.team" in query.lower():
+            return self.result([])
+        client = await self._build_steam_client()
+        appid = await client.search_store_appid(query, primary_region=self._primary_region())
+        if not appid:
+            raise ParseException(f"未在 Steam 商店找到「{query}」相关游戏")
+        info = await client.fetch_store_app(
+            appid,
+            primary_region=self._primary_region(),
+            compare_regions=self._compare_regions(),
+            screenshot_limit=self._screenshot_limit(),
+        )
+        return await self._emit_store(info)
 
     async def _emit_store(self, info: SteamStoreInfo) -> Sequence[ContentItem]:
         # 组装价格展示主文案

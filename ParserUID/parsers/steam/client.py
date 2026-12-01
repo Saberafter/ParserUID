@@ -425,6 +425,61 @@ class SteamClient:
         self._client = client
         self._api_key = api_key.strip()
 
+    async def search_store_appid(self, query: str, *, primary_region: str = "CN") -> str | None:
+        """按游戏名称搜索 Steam 商店并返回最匹配条目的 AppID；纯数字直接作为 AppID 返回。"""
+        term = query.strip()
+        if not term:
+            return None
+        if term.isascii() and term.isdigit():
+            return term
+
+        primary_cc = (primary_region or "CN").strip().lower()
+        search_attempts = [(primary_cc, "schinese")]
+        if primary_cc != "us":
+            search_attempts.append(("us", "english"))
+
+        def _norm(s: str) -> str:
+            return re.sub(r"[\s:：·\-—_'\"™®©()（）\[\]【】!！?？.,，。]+", "", s).lower()
+
+        norm_term = _norm(term)
+        skip_suffixes = ("soundtrack", "original soundtrack", "ost", "artbook", "原声带", "原声集", "demo")
+
+        for cc, lang in search_attempts:
+            try:
+                resp = await self._client.get(
+                    f"{STEAM_STORE_BASE}/api/storesearch/",
+                    params={"term": term, "l": lang, "cc": cc},
+                    headers=STEAM_HEADERS,
+                    timeout=10.0,
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                items = payload.get("items") if isinstance(payload, dict) else None
+                if not isinstance(items, list) or not items:
+                    continue
+                valid_items = [
+                    it for it in items if isinstance(it, dict) and str(it.get("id") or "").isdigit()
+                ]
+                if not valid_items:
+                    continue
+                # 1. 优先精确规范化标题命中
+                for it in valid_items:
+                    if _norm(str(it.get("name") or "")) == norm_term:
+                        return str(it["id"])
+                # 2. 跳过明显原声带/试玩版（除非用户明确搜 soundtrack/ost/demo）
+                user_wants_extra = any(k in term.lower() for k in ("ost", "soundtrack", "原声", "demo", "试玩"))
+                if not user_wants_extra:
+                    for it in valid_items:
+                        low_name = str(it.get("name") or "").lower()
+                        if not any(s in low_name for s in skip_suffixes):
+                            return str(it["id"])
+                # 3. 兜底取官方相关性首条
+                return str(valid_items[0]["id"])
+            except Exception as exc:
+                logger.debug(f"[Parser·Steam] 商店搜索失败 | term={term} | cc={cc} | err={type(exc).__name__}")
+                continue
+        return None
+
     async def _fetch_appdetails_raw(
         self,
         appid: str,

@@ -33,6 +33,12 @@
       "label": "卡片实机截图数",
       "hint": "商店卡片内嵌的游戏实机截图数量（0~4，默认 4）",
       "default": 4
+    },
+    "enable_search_command": {
+      "type": "bool",
+      "label": "启用 steam 搜游戏口令",
+      "hint": "开启后在消息开头发送「steam 游戏名」可直接搜出首条游戏卡片（已自动过滤监控子命令与常见吐槽）",
+      "default": true
     }
   }
 }
