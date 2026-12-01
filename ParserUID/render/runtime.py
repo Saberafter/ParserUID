@@ -59,7 +59,7 @@ PREVIEW_LIGHT_DOT: Final = (148, 163, 184)
 PREVIEW_DARK_DOT: Final = (226, 232, 240)
 LARGE_RENDER_COMPRESSION_BYTES: Final = 2 * 1024 * 1024
 LARGE_RENDER_JPEG_QUALITY: Final = 90
-_RENDER_VERSION: Final = "21"
+_RENDER_VERSION: Final = "22"
 
 
 def _template_candidates(card: PreviewCard, manifest: SkinManifest) -> tuple[str, ...]:
@@ -451,7 +451,7 @@ async def _render_preview(card: PreviewCard, *, skin: str, proxy: str | None) ->
         context,
     )
 
-    dark_surface = dark or card.platform_name == "steam"
+    dark_surface = dark or card.platform_name in {"steam", "dlsite"}
     image_bytes = await asyncio.to_thread(_render_prepared_html, html, video=dark)
     if large_render_compression_enabled():
         image_bytes = await asyncio.to_thread(_compress_large_render, image_bytes, video=dark_surface)

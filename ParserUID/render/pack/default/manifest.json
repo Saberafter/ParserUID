@@ -6,6 +6,7 @@
     "default": "common.html",
     "common": "common.html",
     "video": "video.html",
-    "steam": "steam.html"
+    "steam": "steam.html",
+    "dlsite": "dlsite.html"
   }
 }

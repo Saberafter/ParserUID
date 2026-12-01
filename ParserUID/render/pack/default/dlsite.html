@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <style>
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{width:100%;background:#0d111e;color:#eef2fb;font-family:"MiSans","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+        .card{position:relative;display:flex;flex-direction:column;width:620px;overflow:hidden;border-radius:18px;background:linear-gradient(165deg,#161d33 0%,#101627 52%,#0b0f1c 100%)}
+        .ambient{position:absolute;left:0;top:0;width:620px;height:100%;object-fit:cover;opacity:.45;z-index:0}
+        .wash{position:absolute;left:0;top:0;width:620px;height:100%;z-index:1;background:linear-gradient(180deg,rgba(13,17,30,.24) 0%,rgba(13,17,30,.84) 36%,rgba(10,14,25,.96) 100%)}
+        .shell{position:relative;z-index:2;display:flex;flex-direction:column}
+
+        /* 顶部封面图 */
+        .hero{position:relative;width:620px;min-height:84px;overflow:hidden;background:#0b101d}
+        .hero-img{display:block;width:620px;height:auto;max-height:465px;object-fit:cover}
+        .hero-overlay{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:15px 20px}
+        .brand-pill{display:flex;align-items:center;justify-content:center;gap:7px;padding:6px 11px;border:1px solid rgba(96,165,250,.32);border-radius:999px;background:rgba(11,16,30,.78);color:#dbeafe;font-size:11px;font-weight:700;letter-spacing:.06em;line-height:1.1}
+        .brand-pill img{width:16px;height:16px;display:block;border-radius:4px}
+        .corner-row{display:flex;align-items:center;gap:6px}
+        .corner-badge{display:flex;align-items:center;justify-content:center;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:800;line-height:1.1;letter-spacing:.04em;border:1px solid rgba(255,255,255,.18);background:rgba(11,16,30,.82);color:#e2e8f0}
+        .corner-badge.workno{border-color:rgba(96,165,250,.45);background:rgba(18,39,82,.86);color:#bfdbfe}
+        .corner-badge.adult{border-color:rgba(244,63,94,.58);background:rgba(159,18,57,.9);color:#ffe4e6}
+        .corner-badge.r15{border-color:rgba(251,146,60,.52);background:rgba(154,52,18,.88);color:#ffedd5}
+        .corner-badge.general{border-color:rgba(52,211,153,.45);background:rgba(6,78,59,.86);color:#a7f3d0}
+
+        .content{padding:16px 24px 20px;display:flex;flex-direction:column;gap:13px}
+
+        /* 标题与社团行 */
+        .title-block{display:flex;flex-direction:column;gap:8px}
+        .title{font-size:21px;line-height:1.34;font-weight:700;color:#f8fafc;overflow-wrap:anywhere}
+        .maker-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+        .maker-name{font-size:13px;font-weight:700;color:#93c5fd}
+        .type-chip{display:flex;align-items:center;justify-content:center;padding:4px 9px;border-radius:6px;background:rgba(99,102,241,.22);border:1px solid rgba(129,140,248,.34);color:#c7d2fe;font-size:11px;font-weight:700;line-height:1.1}
+        .rank-chip{display:flex;align-items:center;justify-content:center;padding:4px 9px;border-radius:6px;background:rgba(245,158,11,.18);border:1px solid rgba(251,191,36,.38);color:#fde68a;font-size:11px;font-weight:700;line-height:1.1}
+
+        /* 价格与评分双焦点面板 */
+        .focus-panel{padding:14px 16px;border-radius:14px;border:1px solid rgba(96,165,250,.22);background:linear-gradient(135deg,rgba(24,33,61,.92) 0%,rgba(15,21,40,.9) 100%);display:flex;align-items:center;justify-content:space-between;gap:14px}
+        .price-col{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
+        .price-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .sale-badge{display:flex;align-items:center;justify-content:center;padding:4px 8px;border-radius:6px;background:#dc2626;color:#fff;font-size:13px;font-weight:800;line-height:1}
+        .price-now{font-size:24px;font-weight:800;line-height:1.05;color:#ffffff;letter-spacing:-.01em}
+        .price-origin{font-size:12px;color:#7c8ba6;text-decoration:line-through}
+        .price-sub{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:11px;color:#94a3b8}
+        .cny-tag{color:#93c5fd;font-weight:700}
+        .sale-end{color:#fca5a5;font-weight:600}
+
+        .rate-col{flex:0 0 auto;padding:8px 13px;border-radius:12px;border:1px solid rgba(251,191,36,.24);background:rgba(15,20,36,.76);display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+        .rate-score{display:flex;align-items:baseline;gap:5px;font-size:21px;font-weight:800;line-height:1;color:#fbbf24}
+        .rate-max{font-size:11px;font-weight:600;color:#94a3b8}
+        .rate-sub{font-size:10px;color:#94a3b8}
+
+        /* 官方中文版提醒条 */
+        .cn-banner{display:flex;align-items:center;padding:8px 12px;border-radius:10px;border:1px solid rgba(52,211,153,.35);background:rgba(6,78,59,.38);color:#a7f3d0;font-size:12px;font-weight:700;line-height:1.3}
+
+        /* 特性徽章行 */
+        .badge-row{display:flex;flex-wrap:wrap;gap:6px}
+        .f-badge{display:flex;align-items:center;justify-content:center;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.1;border:1px solid rgba(148,163,184,.2);background:rgba(18,25,44,.82);color:#cbd5e1}
+        .f-badge.cn{border-color:rgba(52,211,153,.4);background:rgba(6,78,59,.45);color:#86efac}
+        .f-badge.accent{border-color:rgba(96,165,250,.35);background:rgba(30,58,138,.42);color:#bfdbfe}
+
+        /* 创作者信息网格 */
+        .creator-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;padding:11px 14px;border-radius:12px;background:rgba(15,21,38,.78);border:1px solid rgba(129,140,248,.16)}
+        .creator-item{display:flex;flex-direction:column;gap:2px;min-width:0}
+        .creator-role{font-size:10px;color:#7f90b0;font-weight:600}
+        .creator-names{font-size:12px;color:#e2e8f0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+        /* 核心统计网格 */
+        .stat-grid{display:grid;gap:8px}
+        .stat-grid-1{grid-template-columns:1fr}
+        .stat-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .stat-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+        .stat-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+        .stat-box{padding:10px 12px;border-radius:11px;border:1px solid rgba(148,163,184,.15);background:rgba(14,20,36,.78);display:flex;flex-direction:column;gap:3px}
+        .stat-label{font-size:10px;color:#7f90b0;font-weight:600}
+        .stat-value{font-size:15px;font-weight:800;color:#f1f5f9;line-height:1.15}
+
+        /* 中文标签胶囊 */
+        .tags{display:flex;flex-wrap:wrap;gap:6px}
+        .tag{display:flex;align-items:center;justify-content:center;padding:5px 10px;border-radius:6px;background:rgba(59,130,246,.14);border:1px solid rgba(96,165,250,.22);color:#93c5fd;font-size:11px;font-weight:600;line-height:1.1}
+
+        /* 简介 */
+        .intro-box{padding:12px 14px;border-radius:12px;background:rgba(12,17,31,.68);border:1px solid rgba(148,163,184,.12);font-size:12.5px;line-height:1.68;color:#cbd5e1;white-space:pre-wrap;overflow-wrap:anywhere}
+
+        /* 样本预览画廊 */
+        .sample-grid{display:grid;gap:7px}
+        .sample-grid-1{grid-template-columns:1fr}
+        .sample-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .sample-cell{position:relative;aspect-ratio:4/3;overflow:hidden;border-radius:9px;border:1px solid rgba(255,255,255,.1);background:#0a0f1c}
+        .sample-cell img{display:block;width:100%;height:100%;object-fit:cover}
+
+        .footer{padding:2px 24px 16px;display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#64748b;letter-spacing:.03em}
+    </style>
+</head>
+<body>
+<main class="card">
+    {% if dlsite.ambient_uri %}<img class="ambient" src="{{ dlsite.ambient_uri }}" alt="">{% endif %}
+    <div class="wash"></div>
+    <div class="shell">
+        <section class="hero">
+            {% if dlsite.hero_uri %}<img class="hero-img" src="{{ dlsite.hero_uri }}" alt="">{% endif %}
+            <div class="hero-overlay">
+                <div class="brand-pill">
+                    {% if dlsite.logo_uri %}<img src="{{ dlsite.logo_uri }}" alt="">{% endif %}
+                    <span>DLSITE</span>
+                </div>
+                <div class="corner-row">
+                    <span class="corner-badge workno">{{ dlsite.workno }}</span>
+                    <span class="corner-badge {{ dlsite.age_tone }}">{{ dlsite.age_label }}</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="content">
+            <div class="title-block">
+                <div class="title">{{ dlsite.title }}</div>
+                <div class="maker-row">
+                    <span class="maker-name">{{ dlsite.maker_name }}</span>
+                    <span class="type-chip">{{ dlsite.work_type }}</span>
+                    {% if dlsite.best_rank_text %}<span class="rank-chip">{{ dlsite.best_rank_text }}</span>{% endif %}
+                </div>
+            </div>
+
+            <div class="focus-panel">
+                <div class="price-col">
+                    <div class="price-line">
+                        {% if dlsite.discount_rate > 0 %}
+                            <span class="sale-badge">-{{ dlsite.discount_rate }}%</span>
+                        {% endif %}
+                        <span class="price-now">{{ dlsite.price_main }}</span>
+                        {% if dlsite.price_origin %}
+                            <span class="price-origin">{{ dlsite.price_origin }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="price-sub">
+                        {% if dlsite.price_cny_text %}<span class="cny-tag">{{ dlsite.price_cny_text }}</span>{% endif %}
+                        {% if dlsite.discount_end_date %}<span class="sale-end">特卖至 {{ dlsite.discount_end_date }}</span>{% endif %}
+                    </div>
+                </div>
+                <div class="rate-col">
+                    <div class="rate-score">
+                        <span>★ {{ dlsite.rate_text }}</span>
+                        {% if dlsite.rate_has_score %}<span class="rate-max">/ 5</span>{% endif %}
+                    </div>
+                    <div class="rate-sub">{{ dlsite.rate_sub }}</div>
+                </div>
+            </div>
+
+            {% if dlsite.cn_edition_hint %}
+                <div class="cn-banner">{{ dlsite.cn_edition_hint }}</div>
+            {% endif %}
+
+            {% if dlsite.feature_badges %}
+                <div class="badge-row">
+                    {% for b in dlsite.feature_badges %}
+                        <span class="f-badge {{ b.tone }}">{{ b.text }}</span>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% if dlsite.creators %}
+                <div class="creator-grid">
+                    {% for c in dlsite.creators %}
+                        <div class="creator-item">
+                            <span class="creator-role">{{ c.role }}</span>
+                            <span class="creator-names">{{ c.names }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% if dlsite.stats %}
+                <div class="stat-grid stat-grid-{{ dlsite.stats | length }}">
+                    {% for st in dlsite.stats %}
+                        <div class="stat-box">
+                            <span class="stat-label">{{ st.label }}</span>
+                            <span class="stat-value">{{ st.value }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% if dlsite.genres %}
+                <div class="tags">
+                    {% for tag in dlsite.genres %}<span class="tag">{{ tag }}</span>{% endfor %}
+                </div>
+            {% endif %}
+
+            {% if dlsite.intro %}
+                <div class="intro-box">{{ dlsite.intro }}</div>
+            {% endif %}
+
+            {% if dlsite.sample_uris %}
+                <div class="sample-grid sample-grid-{{ 1 if dlsite.sample_uris | length == 1 else 2 }}">
+                    {% for uri in dlsite.sample_uris %}
+                        <div class="sample-cell"><img src="{{ uri }}" alt=""></div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </section>
+
+        <footer class="footer">
+            <span>{{ dlsite.footer_meta }}</span>
+            <span>ParserUID · DLsite</span>
+        </footer>
+    </div>
+</main>
+</body>
+</html>

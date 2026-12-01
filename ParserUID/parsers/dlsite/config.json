@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "name": "dlsite",
+  "display_name": "DLsite",
+  "default_enabled": false,
+  "fields": {
+    "use_proxy": {
+      "type": "bool",
+      "label": "使用代理",
+      "default": false
+    },
+    "r18_image_mode": {
+      "type": "select",
+      "label": "R18 图片显示模式",
+      "hint": "show=原图直出；blur=R18 封面高斯模糊并隐藏样本图（防群风控）；hide=R18 隐藏全部预览图",
+      "options": [
+        "show",
+        "blur",
+        "hide"
+      ],
+      "default": "show"
+    },
+    "sample_limit": {
+      "type": "int",
+      "label": "卡片样本预览图数",
+      "hint": "卡片内嵌的作品样本预览图数量（0~4，默认 4）",
+      "default": 4
+    },
+    "enable_workno_command": {
+      "type": "bool",
+      "label": "启用 RJ/BJ/VJ 番号自动解析",
+      "hint": "开启后直接发送 RJ/BJ/VJ + 6~8 位数字（不区分大小写）即可自动解析",
+      "default": true
+    }
+  }
+}
