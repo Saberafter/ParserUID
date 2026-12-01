@@ -6,9 +6,13 @@ from collections.abc import Mapping
 
 from ...models import PreviewCard
 from .pipeline import prepare_template_card
+from .steam_context import prepare_steam_context
 
 
 async def prepare_context(card: PreviewCard, *, proxy: str | None = None) -> Mapping[str, object]:
     """Build template data without producing HTML in Python."""
+    if card.platform_name == "steam" and card.custom_data.get("kind"):
+        steam = await prepare_steam_context(card, proxy=proxy)
+        return {"card": card, "steam": steam}
     template_card = await prepare_template_card(card, dark=card.is_video, proxy=proxy)
     return {"card": template_card}

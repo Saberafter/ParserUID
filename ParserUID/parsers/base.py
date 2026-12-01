@@ -291,6 +291,7 @@ class BaseParser:
         repost: PreviewCard | None = None,
         video_duration: str | None = None,
         video_quality: str | None = None,
+        custom_data: Mapping[str, object] | None = None,
     ) -> None:
         """统一入口：构造预览卡片并通过调度上下文的 sink 发送。"""
         if not render_preview_enabled():
@@ -318,6 +319,7 @@ class BaseParser:
             video_duration=video_duration,
             video_quality=video_quality,
             card_type=card_type,
+            custom_data=dict(custom_data) if custom_data else {},
         )
         token = _CURRENT_DESC_SINK.set((sink, proxy))
         send_variable = send_proxy_context()

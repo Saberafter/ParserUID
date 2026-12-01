@@ -99,6 +99,7 @@ class PreviewCard:
     video_duration: str | None = None
     video_quality: str | None = None
     card_type: str = "common"
+    custom_data: Mapping[str, object] = field(default_factory=dict)
 
     @property
     def is_video(self) -> bool:

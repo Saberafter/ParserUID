@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <style>
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{width:100%;background:#0e1621;color:#e6eef7;font-family:"MiSans","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+        .card{position:relative;display:flex;flex-direction:column;width:620px;overflow:hidden;border-radius:18px;background:linear-gradient(165deg,#172434 0%,#111b27 52%,#0c131d 100%)}
+        .ambient{position:absolute;left:0;top:0;width:620px;height:100%;object-fit:cover;opacity:.48;z-index:0}
+        .wash{position:absolute;left:0;top:0;width:620px;height:100%;z-index:1;background:linear-gradient(180deg,rgba(14,22,33,.28) 0%,rgba(14,22,33,.86) 38%,rgba(11,18,27,.96) 100%)}
+        .shell{position:relative;z-index:2;display:flex;flex-direction:column}
+
+        /* 顶部头图 */
+        .hero{position:relative;width:620px;min-height:110px;overflow:hidden;background:#0c141e}
+        .hero-img{display:block;width:620px;height:auto;max-height:330px;object-fit:cover}
+        .hero-overlay{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:16px 20px}
+        .brand-pill{display:flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid rgba(102,192,244,.28);border-radius:999px;background:rgba(11,18,28,.76);color:#d7eaf8;font-size:11px;font-weight:700;letter-spacing:.06em}
+        .brand-pill img{width:16px;height:16px;display:block;border-radius:8px}
+        .corner-row{display:flex;align-items:center;gap:6px}
+        .corner-badge{display:flex;align-items:center;justify-content:center;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.1;letter-spacing:.03em;border:1px solid rgba(255,255,255,.16);background:rgba(11,18,28,.78);color:#dce9f5}
+        .corner-badge.danger{border-color:rgba(248,113,113,.45);background:rgba(127,29,29,.84);color:#fecaca}
+        .corner-badge.warn{border-color:rgba(251,191,36,.42);background:rgba(120,53,15,.84);color:#fde68a}
+        .corner-badge.free{border-color:rgba(163,230,53,.42);background:rgba(54,83,20,.88);color:#d9f99d}
+        .corner-badge.accent{border-color:rgba(102,192,244,.42);background:rgba(14,58,92,.86);color:#bae6fd}
+
+        /* 主体容器 */
+        .content{padding:16px 24px 20px;display:flex;flex-direction:column;gap:14px}
+        .notice-bar{padding:8px 12px;border:1px solid rgba(251,191,36,.32);border-radius:10px;background:rgba(120,53,15,.34);color:#fde68a;font-size:12px;line-height:1.4}
+
+        /* 标题行 */
+        .title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+        .title-main{min-width:0;flex:1}
+        .title{font-size:23px;line-height:1.26;font-weight:700;color:#f3f8fc;overflow-wrap:anywhere}
+        .subtitle{margin-top:4px;font-size:12px;line-height:1.35;color:#8ba3ba;overflow-wrap:anywhere}
+        .mc-box{flex:0 0 auto;min-width:44px;padding:7px 9px;border-radius:10px;text-align:center;border:1px solid rgba(255,255,255,.14)}
+        .mc-high{background:#2d5a1c;color:#c7f98c;border-color:rgba(163,230,53,.4)}
+        .mc-mid{background:#665010;color:#fde047;border-color:rgba(250,204,21,.4)}
+        .mc-low{background:#6b1e1e;color:#fca5a5;border-color:rgba(248,113,113,.4)}
+        .mc-score{font-size:18px;font-weight:800;line-height:1}
+        .mc-label{margin-top:3px;font-size:9px;font-weight:700;letter-spacing:.05em;opacity:.85}
+
+        /* 商店价格与核心徽章面板 */
+        .price-panel{padding:14px 16px;border:1px solid rgba(102,192,244,.2);border-radius:14px;background:linear-gradient(135deg,rgba(24,40,58,.92) 0%,rgba(16,27,40,.9) 100%);display:flex;flex-direction:column;gap:12px}
+        .price-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+        .price-left{display:flex;flex-direction:column;gap:4px}
+        .price-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+        .discount-tag{display:flex;align-items:center;justify-content:center;padding:5px 8px;border-radius:6px;background:#4c6b22;color:#beee11;font-size:15px;font-weight:800;line-height:1}
+        .price-now{font-size:25px;font-weight:800;line-height:1.05;color:#ffffff;letter-spacing:-.01em}
+        .price-now.free{color:#a4d007;font-size:22px}
+        .price-origin{font-size:13px;color:#738899;text-decoration:line-through}
+        .price-sub{font-size:11px;color:#8ba3ba}
+        .status-pills{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+        .pill{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.1;border:1px solid rgba(255,255,255,.1)}
+        .pill-cn-full{background:rgba(20,83,45,.55);border-color:rgba(74,222,128,.36);color:#86efac}
+        .pill-cn-supported{background:rgba(14,74,110,.55);border-color:rgba(102,192,244,.36);color:#93d8fc}
+        .pill-cn-partial{background:rgba(113,63,18,.5);border-color:rgba(251,191,36,.32);color:#fde68a}
+        .pill-cn-none{background:rgba(71,85,105,.38);border-color:rgba(148,163,184,.22);color:#94a3b8}
+        .pill-online{background:rgba(22,48,36,.68);border-color:rgba(144,186,60,.36);color:#c3e87b}
+        .dot-green{display:inline-block;width:6px;height:6px;border-radius:3px;background:#90ba3c}
+
+        /* 多区比价卡片网格 */
+        .compare-section{padding-top:11px;border-top:1px solid rgba(102,192,244,.14);display:flex;flex-direction:column;gap:8px}
+        .compare-head{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#7f9bb3;font-weight:600}
+        .compare-grid{display:grid;gap:8px}
+        .compare-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .compare-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+        .compare-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+        .region-box{padding:9px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.16);background:rgba(10,17,26,.68);display:flex;flex-direction:column;gap:4px}
+        .region-box.lowest{border-color:rgba(164,208,7,.52);background:rgba(34,54,20,.44)}
+        .region-top{display:flex;align-items:center;justify-content:space-between;gap:4px}
+        .region-name{font-size:12px;font-weight:700;color:#cfe2f2}
+        .low-tag{display:flex;align-items:center;justify-content:center;padding:3px 6px;border-radius:4px;background:#4c6b22;color:#beee11;font-size:9px;font-weight:800;line-height:1}
+        .region-cny{font-size:16px;font-weight:800;color:#f4f8fc;line-height:1.1}
+        .region-box.lowest .region-cny{color:#d2f669}
+        .region-native{font-size:10px;color:#7d95aa}
+        .region-diff{font-size:10px;font-weight:600;line-height:1.2}
+        .diff-cheaper{color:#86efac}
+        .diff-pricier{color:#fca5a5}
+        .diff-primary{color:#66c0f4}
+        .diff-neutral{color:#8ba3ba}
+
+        /* 双栏评测卡片 */
+        .review-grid{display:grid;gap:10px}
+        .review-grid-1{grid-template-columns:1fr}
+        .review-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .review-card{padding:11px 13px;border-radius:12px;border:1px solid rgba(148,163,184,.14);background:rgba(15,24,36,.78);display:flex;flex-direction:column;gap:7px}
+        .review-top{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#869eb3}
+        .review-mid{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+        .review-label{font-size:15px;font-weight:700}
+        .review-pct{font-size:16px;font-weight:800;color:#e6eef7}
+        .tone-overwhelming{color:#66c0f4}
+        .tone-positive{color:#7cc7f7}
+        .tone-mostly_positive{color:#a4d007}
+        .tone-mixed{color:#e5a93c}
+        .tone-negative{color:#f87171}
+        .tone-neutral{color:#94a3b8}
+        .bar-track{width:100%;height:5px;border-radius:3px;background:rgba(148,163,184,.18);overflow:hidden}
+        .bar-fill{height:5px;border-radius:3px}
+        .fill-overwhelming{background:linear-gradient(90deg,#38bdf8,#66c0f4)}
+        .fill-positive{background:linear-gradient(90deg,#4ea8de,#66c0f4)}
+        .fill-mostly_positive{background:#90ba3c}
+        .fill-mixed{background:#e5a93c}
+        .fill-negative{background:#ef4444}
+        .fill-neutral{background:#64748b}
+
+        /* 标签胶囊 */
+        .tags{display:flex;flex-wrap:wrap;gap:6px}
+        .tag{display:flex;align-items:center;justify-content:center;padding:5px 10px;border-radius:6px;background:rgba(103,193,245,.13);border:1px solid rgba(103,193,245,.2);color:#7cc8f8;font-size:11px;font-weight:600;line-height:1.1}
+
+        /* 正文简介 */
+        .desc-box{padding:12px 14px;border-radius:12px;background:rgba(13,21,32,.66);border:1px solid rgba(148,163,184,.11);font-size:13px;line-height:1.66;color:#c2d4e4;white-space:pre-wrap;overflow-wrap:anywhere}
+
+        /* 实机截图画廊 */
+        .shot-grid{display:grid;gap:7px}
+        .shot-grid-1{grid-template-columns:1fr}
+        .shot-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .shot-cell{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:9px;border:1px solid rgba(255,255,255,.1);background:#0a111a}
+        .shot-cell img{display:block;width:100%;height:100%;object-fit:cover}
+
+        /* 底部元信息网格 */
+        .meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;padding:12px 14px;border-radius:12px;background:rgba(11,18,28,.64);border:1px solid rgba(148,163,184,.1)}
+        .meta-item{display:flex;flex-direction:column;gap:2px;min-width:0}
+        .meta-label{font-size:10px;color:#6f879c;font-weight:600;letter-spacing:.03em}
+        .meta-value{font-size:12px;color:#d6e4f0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+        /* 通用数据网格（工坊/主页） */
+        .stat-grid{display:grid;gap:8px}
+        .stat-grid-1{grid-template-columns:1fr}
+        .stat-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .stat-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+        .stat-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+        .stat-box{padding:11px 12px;border-radius:12px;border:1px solid rgba(102,192,244,.16);background:rgba(15,24,36,.8);display:flex;flex-direction:column;gap:4px}
+        .stat-label{font-size:11px;color:#7e98ae;font-weight:600}
+        .stat-value{font-size:17px;font-weight:800;color:#eff6fc;line-height:1.1}
+
+        /* 创意工坊作者条 */
+        .author-bar{display:flex;align-items:center;gap:10px;padding:10px 13px;border-radius:12px;background:rgba(15,24,36,.76);border:1px solid rgba(148,163,184,.14)}
+        .author-avatar{width:38px;height:38px;flex:0 0 38px;border-radius:19px;display:block;background:#1e2d3e}
+        .author-info{min-width:0;flex:1}
+        .author-name{font-size:14px;font-weight:700;color:#e6f0f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .author-sub{margin-top:2px;font-size:11px;color:#7e98ae}
+
+        /* 个人主页头部 */
+        .profile-top{padding:22px 24px 0;display:flex;flex-direction:column;gap:14px}
+        .profile-brand-row{display:flex;align-items:center;justify-content:space-between}
+        .profile-hero{display:flex;align-items:center;gap:16px;padding:16px;border-radius:16px;border:1px solid rgba(102,192,244,.2);background:linear-gradient(135deg,rgba(24,40,58,.9) 0%,rgba(14,23,35,.88) 100%)}
+        .profile-avatar{width:84px;height:84px;flex:0 0 84px;border-radius:14px;display:block;object-fit:cover;background:#1b2838}
+        .ring-playing{border:3px solid #90ba3c}
+        .ring-online{border:3px solid #57cbde}
+        .ring-away{border:3px solid #7f9bb3}
+        .ring-busy{border:3px solid #f87171}
+        .ring-offline{border:3px solid #526273}
+        .profile-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}
+        .profile-name{font-size:22px;font-weight:800;color:#f4f8fc;line-height:1.18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .profile-status{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+        .st-playing{color:#a4d007}
+        .st-online{color:#66c0f4}
+        .st-away{color:#94a3b8}
+        .st-busy{color:#fca5a5}
+        .st-offline{color:#8b9bb0}
+        .st-dot{display:inline-block;width:8px;height:8px;border-radius:4px;flex:0 0 8px}
+        .dot-playing{background:#a4d007}
+        .dot-online{background:#66c0f4}
+        .dot-away{background:#94a3b8}
+        .dot-busy{background:#f87171}
+        .dot-offline{background:#64748b}
+        .profile-idline{font-size:11px;color:#7e98ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+        /* Steam 官方色阶等级徽章 */
+        .level-ring{width:54px;height:54px;flex:0 0 54px;border-radius:27px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,16,24,.78);border:3px solid #8b9bb0}
+        .lv-gray{border-color:#9b9b9b;color:#e2e8f0}
+        .lv-red{border-color:#d95b43;color:#fecaca}
+        .lv-orange{border-color:#d9822b;color:#fed7aa}
+        .lv-yellow{border-color:#e6c229;color:#fef08a}
+        .lv-green{border-color:#5ba32b;color:#bbf7d0}
+        .lv-blue{border-color:#4e8ddb;color:#bfdbfe}
+        .lv-purple{border-color:#9b59b6;color:#e9d5ff}
+        .lv-pink{border-color:#d65db1;color:#fbcfe8}
+        .level-num{font-size:18px;font-weight:800;line-height:1}
+        .level-lbl{margin-top:2px;font-size:8px;font-weight:700;letter-spacing:.06em;opacity:.8}
+
+        .chip-row{display:flex;flex-wrap:wrap;gap:6px}
+        .chip{display:flex;align-items:center;justify-content:center;padding:5px 11px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.1;border:1px solid rgba(148,163,184,.18);background:rgba(15,24,36,.78);color:#c2d4e4}
+        .chip-good{border-color:rgba(74,222,128,.32);background:rgba(20,83,45,.42);color:#86efac}
+        .chip-danger{border-color:rgba(248,113,113,.45);background:rgba(127,29,29,.55);color:#fecaca}
+
+        /* 近期游玩列表 */
+        .section-block{display:flex;flex-direction:column;gap:8px}
+        .section-title{font-size:12px;font-weight:700;color:#8aa6be;letter-spacing:.04em}
+        .recent-list{display:flex;flex-direction:column;gap:8px}
+        .recent-item{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;border:1px solid rgba(148,163,184,.14);background:rgba(14,23,35,.8)}
+        .recent-cover{width:116px;height:54px;flex:0 0 116px;border-radius:7px;display:block;object-fit:cover;background:#0b131e}
+        .recent-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+        .recent-name{font-size:14px;font-weight:700;color:#ecf4fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .recent-time{font-size:11px;color:#8aa4bc}
+
+        .footer{padding:2px 24px 16px;display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#5f788f;letter-spacing:.03em}
+    </style>
+</head>
+<body>
+<main class="card">
+    {% if steam.ambient_uri %}<img class="ambient" src="{{ steam.ambient_uri }}" alt="">{% endif %}
+    <div class="wash"></div>
+    <div class="shell">
+
+        {% if steam.kind == "store" %}
+            <section class="hero">
+                {% if steam.hero_uri %}<img class="hero-img" src="{{ steam.hero_uri }}" alt="">{% endif %}
+                <div class="hero-overlay">
+                    <div class="brand-pill">
+                        {% if steam.logo_uri %}<img src="{{ steam.logo_uri }}" alt="">{% endif %}
+                        <span>STEAM · 商店</span>
+                    </div>
+                    {% if steam.corner_badges %}
+                        <div class="corner-row">
+                            {% for badge in steam.corner_badges %}
+                                <span class="corner-badge {{ badge.tone }}">{{ badge.text }}</span>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="content">
+                {% if steam.fallback_notice %}
+                    <div class="notice-bar">{{ steam.fallback_notice }}</div>
+                {% endif %}
+
+                <div class="title-row">
+                    <div class="title-main">
+                        <div class="title">{{ steam.name }}</div>
+                        {% if steam.english_name %}<div class="subtitle">{{ steam.english_name }}</div>{% endif %}
+                    </div>
+                    {% if steam.metacritic_score %}
+                        {% set mc_cls = "mc-high" if steam.metacritic_score >= 75 else ("mc-mid" if steam.metacritic_score >= 50 else "mc-low") %}
+                        <div class="mc-box {{ mc_cls }}">
+                            <div class="mc-score">{{ steam.metacritic_score }}</div>
+                            <div class="mc-label">MC</div>
+                        </div>
+                    {% endif %}
+                </div>
+
+                <div class="price-panel">
+                    <div class="price-top">
+                        <div class="price-left">
+                            <div class="price-line">
+                                {% if steam.discount_percent > 0 %}
+                                    <span class="discount-tag">-{{ steam.discount_percent }}%</span>
+                                {% endif %}
+                                <span class="price-now {% if steam.is_free %}free{% endif %}">{{ steam.price_main }}</span>
+                                {% if steam.price_initial %}
+                                    <span class="price-origin">{{ steam.price_initial }}</span>
+                                {% endif %}
+                            </div>
+                            <div class="price-sub">{{ steam.price_sub }}</div>
+                        </div>
+                        <div class="status-pills">
+                            <span class="pill pill-cn-{{ steam.chinese_tone }}">{{ steam.chinese_support }}</span>
+                            {% if steam.online_players_text %}
+                                <span class="pill pill-online"><span class="dot-green"></span><span>当前在线 {{ steam.online_players_text }}</span></span>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    {% if steam.compare_prices %}
+                        <div class="compare-section">
+                            <div class="compare-head">
+                                <span>多区实时比价（按当日参考汇率折算 CNY）</span>
+                            </div>
+                            <div class="compare-grid compare-grid-{{ steam.compare_prices | length }}">
+                                {% for rp in steam.compare_prices %}
+                                    <div class="region-box {% if rp.is_lowest %}lowest{% endif %}">
+                                        <div class="region-top">
+                                            <span class="region-name">{{ rp.region_name }}</span>
+                                            {% if rp.is_lowest %}<span class="low-tag">最低</span>{% endif %}
+                                        </div>
+                                        <div class="region-cny">{{ rp.cny_text }}</div>
+                                        <div class="region-native">{{ rp.final_formatted }}{% if rp.discount_percent > 0 %} (-{{ rp.discount_percent }}%){% endif %}</div>
+                                        {% if rp.diff_text %}<div class="region-diff diff-{{ rp.diff_tone }}">{{ rp.diff_text }}</div>{% endif %}
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+
+                {% if steam.reviews %}
+                    <div class="review-grid review-grid-{{ steam.reviews | length }}">
+                        {% for rev in steam.reviews %}
+                            <div class="review-card">
+                                <div class="review-top">
+                                    <span>{{ rev.scope }}</span>
+                                    <span>{{ rev.total_text }}</span>
+                                </div>
+                                <div class="review-mid">
+                                    <span class="review-label tone-{{ rev.tone }}">{{ rev.label }}</span>
+                                    <span class="review-pct">{{ rev.percent_text }}</span>
+                                </div>
+                                <div class="bar-track">
+                                    <div class="bar-fill fill-{{ rev.tone }}" style="width:{{ rev.percent if rev.percent is not none else 0 }}%"></div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                {% if steam.genres %}
+                    <div class="tags">
+                        {% for tag in steam.genres %}<span class="tag">{{ tag }}</span>{% endfor %}
+                    </div>
+                {% endif %}
+
+                {% if steam.description %}
+                    <div class="desc-box">{{ steam.description }}</div>
+                {% endif %}
+
+                {% if steam.screenshot_uris %}
+                    <div class="shot-grid shot-grid-{{ 1 if steam.screenshot_uris | length == 1 else 2 }}">
+                        {% for uri in steam.screenshot_uris %}
+                            <div class="shot-cell"><img src="{{ uri }}" alt=""></div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                {% if steam.meta_items %}
+                    <div class="meta-grid">
+                        {% for item in steam.meta_items %}
+                            <div class="meta-item">
+                                <span class="meta-label">{{ item.label }}</span>
+                                <span class="meta-value">{{ item.value }}</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </section>
+
+        {% elif steam.kind == "workshop" %}
+            <section class="hero">
+                {% if steam.hero_uri %}<img class="hero-img" src="{{ steam.hero_uri }}" alt="">{% endif %}
+                <div class="hero-overlay">
+                    <div class="brand-pill">
+                        {% if steam.logo_uri %}<img src="{{ steam.logo_uri }}" alt="">{% endif %}
+                        <span>STEAM · 创意工坊</span>
+                    </div>
+                    <div class="corner-row">
+                        <span class="corner-badge accent">{{ steam.app_name }}</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="content">
+                <div class="title">{{ steam.title }}</div>
+
+                <div class="author-bar">
+                    {% if steam.creator_avatar_uri %}<img class="author-avatar" src="{{ steam.creator_avatar_uri }}" alt="">{% endif %}
+                    <div class="author-info">
+                        <div class="author-name">{{ steam.creator_name }}</div>
+                        <div class="author-sub">创作者{% if steam.creator_id %} · {{ steam.creator_id }}{% endif %}</div>
+                    </div>
+                </div>
+
+                {% if steam.stats %}
+                    <div class="stat-grid stat-grid-{{ steam.stats | length }}">
+                        {% for st in steam.stats %}
+                            <div class="stat-box">
+                                <span class="stat-label">{{ st.label }}</span>
+                                <span class="stat-value">{{ st.value }}</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                {% if steam.tags %}
+                    <div class="tags">
+                        {% for tag in steam.tags %}<span class="tag">{{ tag }}</span>{% endfor %}
+                    </div>
+                {% endif %}
+
+                {% if steam.description %}
+                    <div class="desc-box">{{ steam.description }}</div>
+                {% endif %}
+
+                {% if steam.meta_items %}
+                    <div class="meta-grid">
+                        {% for item in steam.meta_items %}
+                            <div class="meta-item">
+                                <span class="meta-label">{{ item.label }}</span>
+                                <span class="meta-value">{{ item.value }}</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </section>
+
+        {% elif steam.kind == "profile" %}
+            <section class="profile-top">
+                <div class="profile-brand-row">
+                    <div class="brand-pill">
+                        {% if steam.logo_uri %}<img src="{{ steam.logo_uri }}" alt="">{% endif %}
+                        <span>STEAM · 个人主页</span>
+                    </div>
+                    <span class="corner-badge {% if steam.is_public %}accent{% else %}warn{% endif %}">{{ steam.privacy_state }}</span>
+                </div>
+
+                <div class="profile-hero">
+                    {% if steam.avatar_uri %}<img class="profile-avatar ring-{{ steam.status_tone }}" src="{{ steam.avatar_uri }}" alt="">{% endif %}
+                    <div class="profile-main">
+                        <div class="profile-name">{{ steam.persona_name }}</div>
+                        <div class="profile-status st-{{ steam.status_tone }}">
+                            <span class="st-dot dot-{{ steam.status_tone }}"></span>
+                            <span>{{ steam.status_text }}</span>
+                        </div>
+                        <div class="profile-idline">ID: {{ steam.steam_id64 }}{% if steam.custom_url %} · /id/{{ steam.custom_url }}{% endif %}</div>
+                    </div>
+                    {% if steam.steam_level is not none %}
+                        <div class="level-ring {{ steam.level_tone }}">
+                            <span class="level-num">{{ steam.steam_level }}</span>
+                            <span class="level-lbl">LEVEL</span>
+                        </div>
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="content">
+                <div class="chip-row">
+                    <span class="chip chip-{{ steam.trust_tone }}">{{ steam.trust_text }}</span>
+                    {% if steam.location %}<span class="chip">{{ steam.location }}</span>{% endif %}
+                    {% if steam.member_since %}<span class="chip">加入于 {{ steam.member_since }}</span>{% endif %}
+                </div>
+
+                {% if steam.stats %}
+                    <div class="stat-grid stat-grid-{{ steam.stats | length }}">
+                        {% for st in steam.stats %}
+                            <div class="stat-box">
+                                <span class="stat-label">{{ st.label }}</span>
+                                <span class="stat-value">{{ st.value }}</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                {% if steam.summary %}
+                    <div class="desc-box">{{ steam.summary }}</div>
+                {% elif not steam.is_public %}
+                    <div class="notice-bar">该玩家已将详细游戏库与动态设为私密，仅展示公开基础资料。</div>
+                {% endif %}
+
+                {% if steam.recent_games %}
+                    <div class="section-block">
+                        <div class="section-title">{{ steam.recent_section_title }}</div>
+                        <div class="recent-list">
+                            {% for g in steam.recent_games %}
+                                <div class="recent-item">
+                                    {% if g.header_uri %}<img class="recent-cover" src="{{ g.header_uri }}" alt="">{% endif %}
+                                    <div class="recent-main">
+                                        <div class="recent-name">{{ g.name }}</div>
+                                        <div class="recent-time">{{ g.playtime_text }}</div>
+                                    </div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endif %}
+            </section>
+        {% endif %}
+
+        <footer class="footer">
+            <span>{{ steam.footer_meta }}</span>
+            <span>ParserUID · Steam</span>
+        </footer>
+    </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "name": "steam",
+  "display_name": "Steam",
+  "default_enabled": false,
+  "fields": {
+    "use_proxy": {
+      "type": "bool",
+      "label": "使用代理",
+      "default": false
+    },
+    "steam_api_key": {
+      "type": "text",
+      "label": "Steam Web API Key",
+      "hint": "可选；填入后个人主页会补充 Steam 等级、封禁详情、库存游戏总数、好友数与近期游玩，未填也可通过公开接口解析",
+      "secret": true,
+      "default": ""
+    },
+    "primary_region": {
+      "type": "string",
+      "label": "主价格区",
+      "hint": "Steam 商店主货币区代码，默认 CN（国区）",
+      "default": "CN"
+    },
+    "compare_regions": {
+      "type": "string",
+      "label": "多区比价地区",
+      "hint": "逗号分隔的对比区代码，如 UA,JP 或 UA,JP,US；留空则关闭比价",
+      "default": "UA,JP"
+    },
+    "screenshot_limit": {
+      "type": "int",
+      "label": "卡片实机截图数",
+      "hint": "商店卡片内嵌的游戏实机截图数量（0~4，默认 4）",
+      "default": 4
+    }
+  }
+}

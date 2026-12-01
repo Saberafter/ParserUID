@@ -59,7 +59,7 @@ PREVIEW_LIGHT_DOT: Final = (148, 163, 184)
 PREVIEW_DARK_DOT: Final = (226, 232, 240)
 LARGE_RENDER_COMPRESSION_BYTES: Final = 2 * 1024 * 1024
 LARGE_RENDER_JPEG_QUALITY: Final = 90
-_RENDER_VERSION: Final = "20"
+_RENDER_VERSION: Final = "21"
 
 
 def _template_candidates(card: PreviewCard, manifest: SkinManifest) -> tuple[str, ...]:
@@ -259,6 +259,7 @@ async def ensure_card_assets(card: PreviewCard, *, proxy: str | None = None) -> 
         video_duration=card.video_duration,
         video_quality=card.video_quality,
         card_type=card.card_type,
+        custom_data=card.custom_data,
     )
 
 
@@ -450,9 +451,10 @@ async def _render_preview(card: PreviewCard, *, skin: str, proxy: str | None) ->
         context,
     )
 
+    dark_surface = dark or card.platform_name == "steam"
     image_bytes = await asyncio.to_thread(_render_prepared_html, html, video=dark)
     if large_render_compression_enabled():
-        image_bytes = await asyncio.to_thread(_compress_large_render, image_bytes, video=dark)
+        image_bytes = await asyncio.to_thread(_compress_large_render, image_bytes, video=dark_surface)
     suffix = ".jpg" if image_bytes.startswith(b"\xff\xd8\xff") else ".png"
     path = CACHE_DIR / f"{cache_stem}{suffix}"
     await asyncio.to_thread(path.write_bytes, image_bytes)
@@ -538,6 +540,10 @@ def _digest_card(card: PreviewCard, skin: str) -> str:
             parts.append("t:" + block.text)
         else:
             parts.extend(("i:", _source_digest(block.path, block.url), block.caption or ""))
+    if card.custom_data:
+        import json
+
+        parts.append("custom:" + json.dumps(card.custom_data, sort_keys=True, ensure_ascii=False, default=str))
     if card.repost is not None:
         parts.append("repost:")
         parts.append(_digest_card(card.repost, skin))

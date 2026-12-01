@@ -5,6 +5,7 @@
   "templates": {
     "default": "common.html",
     "common": "common.html",
-    "video": "video.html"
+    "video": "video.html",
+    "steam": "steam.html"
   }
 }
